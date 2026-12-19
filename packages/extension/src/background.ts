@@ -55,7 +55,6 @@ import {
   getLocalSetting,
   getReceiverSyncRuntime,
   hydrateUiPreferences,
-  reportCoopSyncRuntime,
   reportReceiverSyncRuntime,
   saveResolvedUiPreferences,
   saveState,
@@ -667,20 +666,6 @@ export function startBackground() {
           );
           return;
         }
-        case 'report-sync-health':
-          await setRuntimeHealth({
-            syncError: message.payload.syncError,
-            lastSyncError: message.payload.note,
-          });
-          await refreshBadge();
-          sendResponse({ ok: true } satisfies RuntimeActionResponse);
-          return;
-        case 'report-coop-sync-runtime':
-          sendResponse({
-            ok: true,
-            data: await reportCoopSyncRuntime(message.payload),
-          } satisfies RuntimeActionResponse<CoopSyncRuntimeStatus>);
-          return;
         case 'report-receiver-sync-runtime':
           sendResponse({
             ok: true,

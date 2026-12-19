@@ -331,10 +331,9 @@ describe('receiver sync offscreen runtime', () => {
       },
     });
 
-    expect(runtimeMocks.runAgentCycle).toHaveBeenNthCalledWith(1, {
-      force: true,
-      reason: 'receiver-sync-refresh',
-    });
+    // offscreen.ts owns this message. Answering it here too would start every cycle twice.
+    await flushMicrotasks();
+    expect(runtimeMocks.runAgentCycle).not.toHaveBeenCalled();
 
     await relayOnCapture?.({
       pairingId: 'pairing-1',
