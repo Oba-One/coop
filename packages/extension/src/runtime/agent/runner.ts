@@ -1,5 +1,7 @@
 import type { CoopSharedState } from '@coop/shared';
 import {
+  createAgentPlan,
+  failAgentPlan,
   getAuthSession,
   getSkillRun,
   listAgentObservationsByStatus,
@@ -7,6 +9,7 @@ import {
   nowIso,
   pruneExpiredMemories,
   saveAgentObservation,
+  saveAgentPlan,
   updateAgentObservation,
 } from '@coop/shared';
 import { notifyAgentEvent, notifyDashboardUpdated } from '../messages';
@@ -277,9 +280,30 @@ export async function runAgentCycle(options: AgentCycleOptions = {}): Promise<Ag
         continue;
       }
 
-      const observationResult = await runObservationPlan(scopedObservation, {
-        availableCoops: scopedCoops,
-      });
+      let observationResult: AgentCycleResult;
+      try {
+        observationResult = await runObservationPlan(scopedObservation, {
+          availableCoops: scopedCoops,
+        });
+      } catch (error) {
+        // One failure must not hold up the rest. The failed plan counts towards stall detection.
+        const message = error instanceof Error ? error.message : 'Agent plan failed.';
+        result.errors.push(message);
+        await saveAgentPlan(
+          db,
+          failAgentPlan(
+            createAgentPlan({
+              observationId: observation.id,
+              provider: 'heuristic',
+              confidence: 0,
+              goal: observation.title,
+              rationale: observation.summary,
+            }),
+            message,
+          ),
+        );
+        continue;
+      }
       result.processedObservationIds.push(...observationResult.processedObservationIds);
       result.createdPlanIds.push(...observationResult.createdPlanIds);
       result.createdDraftIds.push(...observationResult.createdDraftIds);

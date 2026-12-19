@@ -1005,6 +1005,26 @@ describe('agent-runner', () => {
       expect(globalThis.queueMicrotask).not.toHaveBeenCalled();
     });
 
+    it('runs the rest of the batch when one observation fails', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([
+        makeObservation({ id: 'obs-bad' }),
+        makeObservation({ id: 'obs-good' }),
+      ]);
+      mockListAgentPlansByObservationId.mockResolvedValue([]);
+      mockListAgentObservations.mockRejectedValueOnce(new Error('read failed'));
+
+      const result = await runAgentCycle({ force: true });
+
+      expect(result.errors).toContain('read failed');
+      expect(result.processedObservationIds).toHaveLength(1);
+      expect(mockSaveAgentPlan).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ status: 'failed', failureReason: 'read failed' }),
+      );
+    });
+
     it('keeps a request that arrives during a cycle, and runs again for it', async () => {
       const first = { id: 'request-1', requestedAt: '2026-03-22T00:00:00.000Z', reason: 'first' };
       const second = { id: 'request-2', requestedAt: '2026-03-22T00:00:01.000Z', reason: 'second' };
