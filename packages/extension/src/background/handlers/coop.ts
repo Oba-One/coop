@@ -353,13 +353,18 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
     );
     if (creatorMember && creatorAccount) {
       const predictedAddress = await predictMemberAccountAddress({
+        mode: configuredOnchainMode,
         authSession,
         coopId: latestState.profile.id,
         memberId: creatorMember.id,
         chainKey: latestState.onchainState.chainKey,
         accountType: creatorAccount.accountType,
       });
-      const updatedAccount = markAccountPredicted(creatorAccount, predictedAddress);
+      const updatedAccount = markAccountPredicted(
+        creatorAccount,
+        predictedAddress,
+        configuredOnchainMode,
+      );
       latestState = {
         ...latestState,
         memberAccounts: latestState.memberAccounts.map((a) =>
@@ -548,13 +553,18 @@ export async function handleJoinCoop(message: Extract<RuntimeRequest, { type: 'j
     const memberAccount = latestState.memberAccounts.find((a) => a.memberId === joinedMember.id);
     if (memberAccount && memberAccount.status === 'pending') {
       const predictedAddress = await predictMemberAccountAddress({
+        mode: configuredOnchainMode,
         authSession,
         coopId: latestState.profile.id,
         memberId: joinedMember.id,
         chainKey: latestState.onchainState.chainKey,
         accountType: memberAccount.accountType,
       });
-      const updatedAccount = markAccountPredicted(memberAccount, predictedAddress);
+      const updatedAccount = markAccountPredicted(
+        memberAccount,
+        predictedAddress,
+        configuredOnchainMode,
+      );
       latestState = {
         ...latestState,
         memberAccounts: latestState.memberAccounts.map((a) =>

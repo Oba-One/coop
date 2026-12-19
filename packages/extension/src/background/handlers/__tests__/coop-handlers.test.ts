@@ -599,6 +599,7 @@ describe('coop handlers', () => {
     expect(result.ok).toBe(true);
     expect(vi.mocked(shared.predictMemberAccountAddress)).toHaveBeenCalledWith(
       expect.objectContaining({
+        mode: 'live',
         coopId: expect.any(String),
         memberId: 'member-creator-1',
         chainKey: expect.any(String),
