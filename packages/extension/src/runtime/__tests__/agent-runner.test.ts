@@ -1060,18 +1060,39 @@ describe('agent-runner', () => {
 
     it('keeps the title and summary of a captured draft', async () => {
       const captured = { ...draft, provenance: { type: 'tab' } } as unknown as ReviewDraft;
+      mockGetReviewDraft.mockResolvedValueOnce(captured);
 
-      await expect(maybePatchDraft(captured, output)).resolves.toMatchObject({
-        title: 'My page',
-        summary: 'My summary',
-        tags: ['funding'],
-      });
+      const patched = await maybePatchDraft(captured, output);
+
+      expect(patched).toEqual({ ...captured, tags: ['funding'] });
+      expect(mockSaveReviewDraft).toHaveBeenCalledWith(expect.anything(), patched);
     });
 
     it('can reword a draft the agent wrote', async () => {
       const brief = { ...draft, provenance: { type: 'agent' } } as unknown as ReviewDraft;
+      mockGetReviewDraft.mockResolvedValueOnce(brief);
 
-      await expect(maybePatchDraft(brief, output)).resolves.toMatchObject({ title: 'Reworded' });
+      await maybePatchDraft(brief, output);
+
+      expect(mockSaveReviewDraft).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ title: 'Reworded', summary: 'Reworded summary' }),
+      );
+    });
+
+    it('keeps edits made during the check, and does not bring back a removed draft', async () => {
+      const captured = { ...draft, provenance: { type: 'tab' } } as unknown as ReviewDraft;
+      mockGetReviewDraft.mockResolvedValueOnce({ ...captured, title: 'Edited since' });
+      await maybePatchDraft(captured, output);
+      expect(mockSaveReviewDraft).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ title: 'Edited since', tags: ['funding'] }),
+      );
+
+      mockSaveReviewDraft.mockClear();
+      mockGetReviewDraft.mockResolvedValueOnce(undefined);
+      await expect(maybePatchDraft(captured, output)).resolves.toBeNull();
+      expect(mockSaveReviewDraft).not.toHaveBeenCalled();
     });
   });
 

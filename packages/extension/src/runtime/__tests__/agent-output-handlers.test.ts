@@ -431,6 +431,10 @@ describe('applySkillOutput', () => {
       expect.stringContaining('Second insight'),
     ]);
     expect(saved.map((savedDraft) => savedDraft.id)).not.toContain('draft-existing');
+    expect(saved.map((savedDraft) => savedDraft.suggestedTargetCoopIds)).toEqual([
+      ['coop-1'],
+      ['coop-1'],
+    ]);
     expect(result.createdDraftIds).toHaveLength(2);
     expect(result.context.draft).toEqual(draft);
   });
@@ -468,6 +472,7 @@ describe('applySkillOutput', () => {
     expect(saveReviewDraft).toHaveBeenCalledTimes(1);
     expect(getFirstSavedDraft(saveReviewDraft)).toMatchObject({
       id: besideCapture.createdDraftIds[0],
+      suggestedTargetCoopIds: ['coop-1'],
       title: expect.stringContaining('Weekly digest'),
       provenance: expect.objectContaining({ type: 'agent' }),
     });

@@ -31,6 +31,7 @@ import {
   encodeAgentManifestURI,
   getAuthSession,
   getReceiverCaptureBlob,
+  getReviewDraft,
   greenGoodsAssessmentRequestSchema,
   greenGoodsWorkApprovalRequestSchema,
   saveReviewDraft,
@@ -376,14 +377,19 @@ export async function maybePatchDraft(
   if (!draft) {
     return null;
   }
+  // The check can take a while. Patch the draft as it is now, and drop it if it was removed.
+  const current = await getReviewDraft(db, draft.id);
+  if (!current) {
+    return null;
+  }
   const { title, summary, ...rest } = output.proposedPatch ?? {};
   // Members recognise their captures by title and summary, so only agent drafts can be reworded.
-  const patch = draft.provenance.type === 'agent' ? (output.proposedPatch ?? {}) : rest;
+  const patch = current.provenance.type === 'agent' ? (output.proposedPatch ?? {}) : rest;
   if (Object.keys(patch).length === 0) {
-    return draft;
+    return current;
   }
   const patched: ReviewDraft = {
-    ...draft,
+    ...current,
     ...patch,
   };
   await saveReviewDraft(db, patched);
