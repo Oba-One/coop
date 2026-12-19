@@ -991,6 +991,41 @@ describe('agent-runner', () => {
 
       expect(globalThis.queueMicrotask).toHaveBeenCalled();
     });
+
+    it('does not restart for an observation it already tried and left pending', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([makeObservation({ id: 'obs-stuck' })]);
+      mockListAgentPlansByObservationId.mockResolvedValue([
+        { id: 'plan-abandoned', status: 'executing' },
+      ]);
+
+      await runAgentCycle({ force: true });
+
+      expect(globalThis.queueMicrotask).not.toHaveBeenCalled();
+    });
+
+    it('keeps a request that arrives during a cycle, and runs again for it', async () => {
+      const first = { id: 'request-1', requestedAt: '2026-03-22T00:00:00.000Z', reason: 'first' };
+      const second = { id: 'request-2', requestedAt: '2026-03-22T00:00:01.000Z', reason: 'second' };
+      mockSettings.set('agent-cycle-state', { running: false });
+      mockSettings.set('agent-cycle-request', first);
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([]);
+      mockGetAuthSession.mockImplementationOnce(async () => {
+        mockSettings.set('agent-cycle-request', second);
+        return { primaryAddress: '0x1111' };
+      });
+
+      await runAgentCycle();
+
+      expect(mockSettings.get('agent-cycle-request')).toEqual(second);
+      expect(globalThis.queueMicrotask).toHaveBeenCalledTimes(1);
+
+      await runAgentCycle();
+      expect(mockSettings.get('agent-cycle-request')).toBeNull();
+      expect(globalThis.queueMicrotask).toHaveBeenCalledTimes(1);
+    });
   });
 
   // 8. Memory pruning at end of cycle
