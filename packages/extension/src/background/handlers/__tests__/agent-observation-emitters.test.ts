@@ -216,5 +216,9 @@ describe('syncHighConfidenceDraftObservations', () => {
 
     expect(mockSaveAgentObservation).not.toHaveBeenCalled();
     expect(mockRequestAgentCycle).not.toHaveBeenCalled();
+
+    // Once a member marks it ready, it gets its readiness check.
+    await syncHighConfidenceDraftObservations([{ ...brief, workflowStage: 'ready' }]);
+    expect(mockSaveAgentObservation).toHaveBeenCalledTimes(1);
   });
 });

@@ -505,12 +505,18 @@ async function waitForDraftCountAbove(page, baselineDraftCount, timeoutMs = 3000
   );
 }
 
-async function waitForDraftByTitle(page, title, timeoutMs = 30000) {
+/** Finds the draft made from a captured page. The agent may retitle it, so match its source. */
+async function waitForDraftFromPage(page, pagePath, timeoutMs = 30000) {
   return waitForDashboardValue(
     page,
-    (dashboard) => dashboard?.drafts.find((draft) => draft.title.trim() === title.trim()) ?? null,
+    (dashboard) =>
+      dashboard?.drafts.find(
+        (draft) =>
+          draft.provenance.type === 'tab' &&
+          draft.sources.some((source) => source.url.includes(pagePath)),
+      ) ?? null,
     timeoutMs,
-    `draft "${title}"`,
+    `draft from ${pagePath}`,
   );
 }
 
@@ -774,10 +780,9 @@ test.describe('extension workflow', () => {
       await creatorAppPage.bringToFront();
       await triggerCapture(creatorProfile.page);
       await waitForCaptureRunActivity(creatorProfile.page, baselineCapturedAt);
-      await waitForDraftByTitle(creatorProfile.page, 'Funding roundup for Coop Town Test', 30000);
-      const runtimeDraft = await waitForDraftByTitle(
+      const runtimeDraft = await waitForDraftFromPage(
         creatorProfile.page,
-        'Funding roundup for Coop Town Test',
+        '/manual-roundup-fixture.html',
         30000,
       );
       let readyDraft = runtimeDraft;

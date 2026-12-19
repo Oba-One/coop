@@ -333,7 +333,10 @@ export async function runAgentCycle(options: AgentCycleOptions = {}): Promise<Ag
       lastDurationMs: result.totalDurationMs ?? 0,
       pendingObservationCount: remainingPending.length,
     });
-    if (request) {
+    // A newer request may have arrived while this cycle ran. Leave it for the next one.
+    const latestRequest = await getCycleRequest();
+    const hasNewerRequest = Boolean(latestRequest && latestRequest.id !== request?.id);
+    if (latestRequest && !hasNewerRequest) {
       await setSetting(AGENT_SETTING_KEYS.cycleRequest, null);
     }
     void logCycleEnd({
@@ -341,15 +344,23 @@ export async function runAgentCycle(options: AgentCycleOptions = {}): Promise<Ag
       errorCount: result.errors.length,
       durationMs: result.totalDurationMs,
     });
-    if (
-      remainingPending.some((observation) =>
+    // Go again only for work this cycle has not already tried and left unchanged. Otherwise an
+    // observation that keeps being skipped or failing would restart the cycle without end.
+    const remainingIds = new Set(remainingPending.map((observation) => observation.id));
+    const triedIds = new Set(pendingObservations.map((observation) => observation.id));
+    const madeProgress = pendingObservations.some(
+      (observation) => !remainingIds.has(observation.id),
+    );
+    const hasWorkLeft = remainingPending.some(
+      (observation) =>
+        (madeProgress || !triedIds.has(observation.id)) &&
         isObservationRunnableForAuthorizedCoops({
           observation,
           authorizedCoopIds,
           coops: authorizedCoops,
         }),
-      )
-    ) {
+    );
+    if (hasWorkLeft || hasNewerRequest) {
       queueMicrotask(() => {
         void runAgentCycle();
       });

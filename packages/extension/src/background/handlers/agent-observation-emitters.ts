@@ -86,11 +86,12 @@ export async function emitAudioTranscriptObservation(input: {
 }
 
 export async function syncHighConfidenceDraftObservations(drafts: ReviewDraft[]) {
-  // Skip drafts the agent wrote itself. This trigger runs skills that write more drafts, so
-  // reacting to their output would never end.
+  // Skip drafts the agent wrote until a member marks one ready. This trigger runs skills that write
+  // more drafts, so reacting to their output would never end.
   const candidates = drafts.filter(
     (draft) =>
-      draft.provenance.type !== 'agent' && draft.confidence >= AGENT_HIGH_CONFIDENCE_THRESHOLD,
+      (draft.provenance.type !== 'agent' || draft.workflowStage === 'ready') &&
+      draft.confidence >= AGENT_HIGH_CONFIDENCE_THRESHOLD,
   );
   for (const draft of candidates) {
     await emitAgentObservationIfMissing({
