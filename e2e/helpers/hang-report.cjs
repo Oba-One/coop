@@ -117,7 +117,11 @@ async function describeTarget(target) {
     return [...lines, `  ${error.message}`];
   }
   const startedAt = Date.now();
-  const alive = await session.send('Runtime.evaluate', { expression: '1' });
+  // Wait for a timer, not just a value: the debugger can answer in the middle of a busy loop.
+  const alive = await session.send('Runtime.evaluate', {
+    expression: 'new Promise((resolve) => setTimeout(() => resolve(1), 0))',
+    awaitPromise: true,
+  });
   if (alive) {
     lines.push(`  thread: answers in ${Date.now() - startedAt}ms`);
     const probe = await session.send(
