@@ -6,9 +6,19 @@ import { TopicRegistry } from './topics';
 import { createYjsSyncHandlers } from './yjs-sync';
 
 const registry = new TopicRegistry();
-const { upgradeWebSocket, websocket } = createBunWebSocket();
+const { upgradeWebSocket, websocket: bunWebSocket } = createBunWebSocket();
 
-export { websocket };
+/**
+ * The largest message the server accepts. A document's first sync arrives as one message, and a new
+ * coop is already over 100 KB. The extension warns when a document passes 1 MB.
+ */
+const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+
+export const websocket = {
+  ...bunWebSocket,
+  idleTimeout: 30, // seconds: closes connections that miss a WS-level pong
+  maxPayloadLength: MAX_MESSAGE_BYTES,
+};
 
 export function mountWebSocket(app: Hono): void {
   const handlers = createWSHandlers(registry);

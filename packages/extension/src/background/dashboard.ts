@@ -736,7 +736,11 @@ export async function reconcileOutboxEntries() {
   await pruneOutbox(db).catch(() => 0);
 }
 
+/** Undefined after a service worker restart, so the next health report refreshes once. */
+let shownSyncStatus: string | undefined;
+
 export async function refreshBadge() {
+  const syncStatus = await describeSyncStatus();
   await reconcileOutboxEntries();
   const [{ summary, drafts }, coops] = await Promise.all([buildSummary(), getCoops()]);
   const indicator = describeActionIndicator(summary);
@@ -746,8 +750,29 @@ export async function refreshBadge() {
   await chrome.action.setTitle({
     title: indicator.title,
   });
+  // Recorded only now, so that a refresh that fails is tried again on the next health report.
+  shownSyncStatus = syncStatus;
   void writePopupSnapshot(summary, coops, drafts);
   void notifyDashboardUpdated();
+}
+
+/**
+ * Refreshes the badge and open views only when the sync status people see has changed since the
+ * last refresh. Health reports can arrive many times a second while a connection is unstable, and
+ * a refresh makes every open view reload its data.
+ */
+export async function refreshIfSyncStatusChanged() {
+  if ((await describeSyncStatus()) !== shownSyncStatus) {
+    await refreshBadge();
+  }
+}
+
+async function describeSyncStatus() {
+  const [runtimeHealth, coopSyncRuntime] = await Promise.all([
+    getRuntimeHealth(),
+    getCoopSyncRuntime(),
+  ]);
+  return JSON.stringify(summarizeSyncStatus({ coopCount: 1, runtimeHealth, coopSyncRuntime }));
 }
 
 // ---- Full Dashboard ----

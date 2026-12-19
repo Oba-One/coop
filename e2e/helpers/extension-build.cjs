@@ -59,6 +59,9 @@ function buildEnvForVisuals(env) {
     VITE_COOP_SESSION_MODE: useRequestedViteModes ? env.VITE_COOP_SESSION_MODE || 'off' : 'off',
     VITE_COOP_RECEIVER_APP_URL: resolveAppBaseUrl(env),
     VITE_COOP_SIGNALING_URLS: resolveSignalingUrl(env),
+    // Without this the extension falls back to the production sync server.
+    VITE_COOP_WEBSOCKET_SYNC_URL:
+      env.VITE_COOP_WEBSOCKET_SYNC_URL || `${resolveSignalingUrl(env)}/yws`,
   };
 }
 
