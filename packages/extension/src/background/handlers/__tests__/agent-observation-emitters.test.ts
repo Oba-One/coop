@@ -1,3 +1,5 @@
+import { createCapitalFormationDraft } from '@coop/shared';
+import { makeReviewDraft } from '@coop/shared/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { mockFindAgentObservationByFingerprint, mockSaveAgentObservation, mockRequestAgentCycle } =
@@ -24,9 +26,11 @@ vi.mock('@coop/shared', async (importOriginal) => {
   };
 });
 
-const { emitRoundupBatchObservation, emitSourceContentObservation } = await import(
-  '../agent-observation-emitters'
-);
+const {
+  emitRoundupBatchObservation,
+  emitSourceContentObservation,
+  syncHighConfidenceDraftObservations,
+} = await import('../agent-observation-emitters');
 
 describe('emitRoundupBatchObservation', () => {
   beforeEach(() => {
@@ -171,5 +175,46 @@ describe('emitSourceContentObservation', () => {
         }),
       }),
     );
+  });
+});
+
+describe('syncHighConfidenceDraftObservations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindAgentObservationByFingerprint.mockResolvedValue(undefined);
+    mockRequestAgentCycle.mockResolvedValue(undefined);
+  });
+
+  it('starts work for a strong draft made from a captured page', async () => {
+    const draft = makeReviewDraft({ confidence: 0.8 });
+    expect(draft.provenance.type).not.toBe('agent');
+
+    await syncHighConfidenceDraftObservations([draft]);
+
+    expect(mockSaveAgentObservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores drafts the agent wrote, which would start the same work without end', async () => {
+    const brief = createCapitalFormationDraft({
+      observationId: 'observation-1',
+      planId: 'plan-1',
+      skillRunId: 'run-1',
+      skillId: 'capital-formation-brief',
+      coopId: 'coop-1',
+      output: {
+        title: 'Watershed fund',
+        summary: 'A fund for river repair.',
+        whyItMatters: 'It matches current work.',
+        suggestedNextStep: 'Check the deadline.',
+        tags: ['funding'],
+        targetCoopIds: ['coop-1'],
+        supportingCandidateIds: [],
+      },
+    });
+
+    await syncHighConfidenceDraftObservations([brief]);
+
+    expect(mockSaveAgentObservation).not.toHaveBeenCalled();
+    expect(mockRequestAgentCycle).not.toHaveBeenCalled();
   });
 });

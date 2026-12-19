@@ -104,7 +104,10 @@ async function reportAgentRuntimeDiagnostics(patch: Record<string, unknown>) {
   }
 }
 
-export async function runAgentCycle(options: { force?: boolean; reason?: string } = {}) {
+type AgentCycleOptions = { force?: boolean; reason?: string };
+
+/** Claims the next cycle and loads its work. Returns null when one is running or nothing waits. */
+async function startAgentCycle(options: AgentCycleOptions) {
   const cycleState = await getCycleState();
   if (cycleState.running) {
     const stale =
@@ -116,15 +119,7 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
       );
       await setCycleState({ running: false });
     } else {
-      return {
-        processedObservationIds: [],
-        createdPlanIds: [],
-        createdDraftIds: [],
-        completedSkillRunIds: [],
-        autoExecutedActionCount: 0,
-        errors: [],
-        skillRunMetrics: [],
-      } satisfies AgentCycleResult;
+      return null;
     }
   }
 
@@ -138,15 +133,7 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
       lastReason: options.reason ?? 'scheduled',
       pendingObservationCount: pendingObservations.length,
     });
-    return {
-      processedObservationIds: [],
-      createdPlanIds: [],
-      createdDraftIds: [],
-      completedSkillRunIds: [],
-      autoExecutedActionCount: 0,
-      errors: [],
-      skillRunMetrics: [],
-    } satisfies AgentCycleResult;
+    return null;
   }
 
   const cycleStart = Date.now();
@@ -160,6 +147,36 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
     lastRequestAt: request?.requestedAt,
     lastError: undefined,
   });
+  return { cycleState, request, pendingObservations, cycleStart, traceId, cycleStartedAt };
+}
+
+/** True while a cycle is being claimed, before its running state is saved. */
+let claimingCycle = false;
+
+export async function runAgentCycle(options: AgentCycleOptions = {}): Promise<AgentCycleResult> {
+  const idleResult: AgentCycleResult = {
+    processedObservationIds: [],
+    createdPlanIds: [],
+    createdDraftIds: [],
+    completedSkillRunIds: [],
+    autoExecutedActionCount: 0,
+    errors: [],
+    skillRunMetrics: [],
+  };
+  // Checking and saving the running state takes several reads. Without this, two requests that
+  // arrive together both see an idle agent and process the same observations.
+  if (claimingCycle) {
+    return idleResult;
+  }
+  claimingCycle = true;
+  const started = await startAgentCycle(options).finally(() => {
+    claimingCycle = false;
+  });
+  if (!started) {
+    return idleResult;
+  }
+  const { cycleState, request, pendingObservations, cycleStart, traceId, cycleStartedAt } = started;
+
   void reportAgentRuntimeDiagnostics({
     running: true,
     lastStartedAt: cycleStartedAt,
@@ -176,16 +193,7 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
     emittedAt: nowIso(),
   });
 
-  const result: AgentCycleResult = {
-    processedObservationIds: [],
-    createdPlanIds: [],
-    createdDraftIds: [],
-    completedSkillRunIds: [],
-    autoExecutedActionCount: 0,
-    errors: [],
-    traceId,
-    skillRunMetrics: [],
-  };
+  const result: AgentCycleResult = { ...idleResult, traceId };
   let authorizedCoopIds = new Set<string>();
   let authorizedCoops: CoopSharedState[] = [];
 

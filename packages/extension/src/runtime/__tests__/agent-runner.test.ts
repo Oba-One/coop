@@ -705,6 +705,36 @@ describe('agent-runner', () => {
       expect(mockLogCycleStart).toHaveBeenCalled();
       expect(result.processedObservationIds).toContain('obs-1');
     });
+
+    it('runs one cycle when two requests arrive together', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([makeObservation()]);
+      mockSelectSkillIdsForObservation.mockReturnValue([]);
+
+      const results = await Promise.all([
+        runAgentCycle({ force: true }),
+        runAgentCycle({ force: true }),
+      ]);
+
+      expect(mockLogCycleStart).toHaveBeenCalledTimes(1);
+      expect(results.flatMap((result) => result.processedObservationIds)).toEqual(['obs-1']);
+      await runAgentCycle({ force: true });
+      expect(mockLogCycleStart).toHaveBeenCalledTimes(2);
+    });
+
+    it('can start again after a cycle fails to start', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockRejectedValueOnce(new Error('database closed'));
+      await expect(runAgentCycle({ force: true })).rejects.toThrow('database closed');
+
+      mockListAgentObservationsByStatus.mockResolvedValue([makeObservation()]);
+      mockSelectSkillIdsForObservation.mockReturnValue([]);
+      const result = await runAgentCycle({ force: true });
+
+      expect(result.processedObservationIds).toContain('obs-1');
+    });
   });
 
   // 1b. Stuck-state recovery
