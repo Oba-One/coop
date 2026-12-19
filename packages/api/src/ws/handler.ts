@@ -5,6 +5,12 @@ import { rawKey } from './ws-utils';
 
 const decoder = new TextDecoder();
 
+/**
+ * Largest signaling message in bytes. The server accepts larger messages for document sync, so this
+ * limit is applied here.
+ */
+export const MAX_SIGNALING_MESSAGE_BYTES = 64 * 1024;
+
 /** Maximum publish messages allowed per connection within the sliding window. */
 export const MAX_PUBLISH_PER_WINDOW = 60;
 
@@ -76,6 +82,15 @@ export function createWSHandlers(registry: TopicRegistry) {
     onMessage(evt: MessageEvent<WSMessageReceive>, ws: WSContext): void {
       // Reject messages on connections that have begun closing
       if (closedConnections.has(rawKey(ws))) {
+        return;
+      }
+
+      const size =
+        typeof evt.data === 'string'
+          ? Buffer.byteLength(evt.data)
+          : (evt.data as ArrayBuffer).byteLength;
+      if (size > MAX_SIGNALING_MESSAGE_BYTES) {
+        ws.close(1009, 'Message too large.');
         return;
       }
 

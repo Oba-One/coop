@@ -1,6 +1,6 @@
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { WebrtcProvider } from 'y-webrtc';
-import { WebsocketProvider } from 'y-websocket';
+import type { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 import { type ReceiverSyncEnvelope, receiverSyncEnvelopeSchema } from '../../contracts/schema';
 import {
@@ -8,6 +8,7 @@ import {
   defaultWebsocketSyncUrl,
   filterUsableSignalingUrls,
 } from '../../sync-config';
+import { connectWebsocketSync } from '../sync-core/websocket';
 import { appendReceiverSyncAuthToUrl, buildReceiverSyncAuthParams } from './pairing';
 
 const ROOT_KEY = 'receiver-sync';
@@ -156,10 +157,12 @@ export function connectReceiverSyncProviders(
   const resolvedWsUrl = websocketSyncUrl ?? defaultWebsocketSyncUrl;
   if (resolvedWsUrl) {
     try {
-      websocket = new WebsocketProvider(resolvedWsUrl, roomId, doc, {
-        connect: true,
-        params: auth ? buildReceiverSyncAuthParams(auth) : undefined,
-      });
+      websocket = connectWebsocketSync(
+        resolvedWsUrl,
+        roomId,
+        doc,
+        auth ? buildReceiverSyncAuthParams(auth) : undefined,
+      );
     } catch (error) {
       void error;
       websocket = undefined;
