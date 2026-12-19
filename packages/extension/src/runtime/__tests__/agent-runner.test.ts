@@ -1,3 +1,4 @@
+import type { ReviewDraft } from '@coop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // --- Chrome API mock ---
@@ -421,7 +422,7 @@ vi.mock('../messages', () => ({
 
 // --- Import module under test after all mocks ---
 
-const { runAgentCycle, triggerRetryForSkillRun } = await import('../agent/runner');
+const { maybePatchDraft, runAgentCycle, triggerRetryForSkillRun } = await import('../agent/runner');
 
 // --- Helpers ---
 
@@ -1045,6 +1046,32 @@ describe('agent-runner', () => {
       await runAgentCycle();
       expect(mockSettings.get('agent-cycle-request')).toBeNull();
       expect(globalThis.queueMicrotask).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('maybePatchDraft', () => {
+    const output = {
+      draftId: 'draft-1',
+      ready: true,
+      suggestions: [],
+      proposedPatch: { title: 'Reworded', summary: 'Reworded summary', tags: ['funding'] },
+    };
+    const draft = { id: 'draft-1', title: 'My page', summary: 'My summary', tags: [] };
+
+    it('keeps the title and summary of a captured draft', async () => {
+      const captured = { ...draft, provenance: { type: 'tab' } } as unknown as ReviewDraft;
+
+      await expect(maybePatchDraft(captured, output)).resolves.toMatchObject({
+        title: 'My page',
+        summary: 'My summary',
+        tags: ['funding'],
+      });
+    });
+
+    it('can reword a draft the agent wrote', async () => {
+      const brief = { ...draft, provenance: { type: 'agent' } } as unknown as ReviewDraft;
+
+      await expect(maybePatchDraft(brief, output)).resolves.toMatchObject({ title: 'Reworded' });
     });
   });
 

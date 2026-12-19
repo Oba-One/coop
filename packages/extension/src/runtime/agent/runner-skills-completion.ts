@@ -376,12 +376,15 @@ export async function maybePatchDraft(
   if (!draft) {
     return null;
   }
-  if (Object.keys(output.proposedPatch ?? {}).length === 0) {
+  const { title, summary, ...rest } = output.proposedPatch ?? {};
+  // Members recognise their captures by title and summary, so only agent drafts can be reworded.
+  const patch = draft.provenance.type === 'agent' ? (output.proposedPatch ?? {}) : rest;
+  if (Object.keys(patch).length === 0) {
     return draft;
   }
   const patched: ReviewDraft = {
     ...draft,
-    ...output.proposedPatch,
+    ...patch,
   };
   await saveReviewDraft(db, patched);
   return patched;

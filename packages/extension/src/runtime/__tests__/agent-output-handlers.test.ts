@@ -377,7 +377,7 @@ describe('applySkillOutput', () => {
     expect(withoutCoop.createdDraftIds).toEqual([]);
   });
 
-  it('patches the first existing synthesis draft and creates additional memory insight drafts', async () => {
+  it('saves every memory insight as its own draft and leaves the captured draft alone', async () => {
     const draft = makeReviewDraft({
       id: 'draft-existing',
       title: 'Old title',
@@ -423,17 +423,19 @@ describe('applySkillOutput', () => {
 
     const result = await applySkillOutput(input);
 
-    expect(saveReviewDraft).toHaveBeenCalledTimes(2);
-    expect(getFirstSavedDraft(saveReviewDraft)).toMatchObject({
-      id: 'draft-existing',
-      title: expect.stringContaining('Fresh insight'),
-      tags: expect.arrayContaining(['old', 'memory']),
-    });
-    expect(result.createdDraftIds).toHaveLength(1);
-    expect(result.context.draft?.id).toBe('draft-existing');
+    const saved = (saveReviewDraft.mock.calls as unknown[][]).map(
+      ([savedDraft]) => savedDraft as ReviewDraft,
+    );
+    expect(saved.map((savedDraft) => savedDraft.title)).toEqual([
+      expect.stringContaining('Fresh insight'),
+      expect.stringContaining('Second insight'),
+    ]);
+    expect(saved.map((savedDraft) => savedDraft.id)).not.toContain('draft-existing');
+    expect(result.createdDraftIds).toHaveLength(2);
+    expect(result.context.draft).toEqual(draft);
   });
 
-  it('creates or patches review digests depending on synthesis context', async () => {
+  it('saves a review digest as its own draft, with or without a captured draft', async () => {
     const saveReviewDraft = vi.fn(async () => undefined);
     const existingDraft = makeReviewDraft({
       id: 'draft-existing',
@@ -448,7 +450,7 @@ describe('applySkillOutput', () => {
       tags: ['digest'],
     };
 
-    const patched = await applySkillOutput(
+    const besideCapture = await applySkillOutput(
       buildInput({
         manifest: makeManifest('review-digest-output'),
         output,
@@ -463,10 +465,13 @@ describe('applySkillOutput', () => {
         },
       }),
     );
+    expect(saveReviewDraft).toHaveBeenCalledTimes(1);
     expect(getFirstSavedDraft(saveReviewDraft)).toMatchObject({
-      id: 'draft-existing',
+      id: besideCapture.createdDraftIds[0],
+      title: expect.stringContaining('Weekly digest'),
+      provenance: expect.objectContaining({ type: 'agent' }),
     });
-    expect(patched.createdDraftIds).toEqual([]);
+    expect(besideCapture.createdDraftIds).not.toContain('draft-existing');
 
     saveReviewDraft.mockClear();
     const created = await applySkillOutput(
