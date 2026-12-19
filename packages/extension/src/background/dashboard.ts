@@ -750,6 +750,28 @@ export async function refreshBadge() {
   void notifyDashboardUpdated();
 }
 
+/**
+ * Saves a report from the sync connection, and refreshes the badge and open views only when the
+ * sync status people see has changed. Reports can arrive many times a second while a connection is
+ * unstable, and a refresh makes every open view reload its data.
+ */
+export async function applySyncReport<T>(save: () => Promise<T>): Promise<T> {
+  const before = await describeSyncStatus();
+  const result = await save();
+  if ((await describeSyncStatus()) !== before) {
+    await refreshBadge();
+  }
+  return result;
+}
+
+async function describeSyncStatus() {
+  const [runtimeHealth, coopSyncRuntime] = await Promise.all([
+    getRuntimeHealth(),
+    getCoopSyncRuntime(),
+  ]);
+  return JSON.stringify(summarizeSyncStatus({ coopCount: 1, runtimeHealth, coopSyncRuntime }));
+}
+
 // ---- Full Dashboard ----
 
 export async function getDashboard(): Promise<DashboardResponse> {

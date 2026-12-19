@@ -6,11 +6,7 @@ const { app, websocket } = createApp();
 
 const server = Bun.serve({
   fetch: app.fetch,
-  websocket: {
-    ...websocket,
-    idleTimeout: 30, // seconds — closes connections that miss a WS-level pong
-    maxPayloadLength: 64 * 1024, // 64KB — matches original server.mjs limit
-  },
+  websocket,
   port,
   hostname: host,
 });

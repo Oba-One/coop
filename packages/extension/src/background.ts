@@ -89,7 +89,7 @@ import {
 } from './background/runtime-capture-dispatch';
 
 // ---- Dashboard ----
-import { getDashboard, refreshBadge } from './background/dashboard';
+import { applySyncReport, getDashboard, refreshBadge } from './background/dashboard';
 import {
   getPopupSidepanelState,
   registerSidepanelLifecycleListeners,
@@ -668,17 +668,18 @@ export function startBackground() {
           return;
         }
         case 'report-sync-health':
-          await setRuntimeHealth({
-            syncError: message.payload.syncError,
-            lastSyncError: message.payload.note,
-          });
-          await refreshBadge();
+          await applySyncReport(() =>
+            setRuntimeHealth({
+              syncError: message.payload.syncError,
+              lastSyncError: message.payload.note,
+            }),
+          );
           sendResponse({ ok: true } satisfies RuntimeActionResponse);
           return;
         case 'report-coop-sync-runtime':
           sendResponse({
             ok: true,
-            data: await reportCoopSyncRuntime(message.payload),
+            data: await applySyncReport(() => reportCoopSyncRuntime(message.payload)),
           } satisfies RuntimeActionResponse<CoopSyncRuntimeStatus>);
           return;
         case 'report-receiver-sync-runtime':
