@@ -167,9 +167,8 @@ vi.mock('../../runtime/messages', async (importOriginal) => {
   };
 });
 
-const { buildProactiveSignals, buildSummary, getDashboard, refreshBadge } = await import(
-  '../dashboard'
-);
+const { applySyncReport, buildProactiveSignals, buildSummary, getDashboard, refreshBadge } =
+  await import('../dashboard');
 
 function makeDraft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
   return {
@@ -551,6 +550,31 @@ describe('dashboard assembly', () => {
         draftCount: 2,
       }),
     });
+    expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh when a sync report leaves the visible status unchanged', async () => {
+    const save = vi.fn(async () => 'saved');
+
+    await expect(applySyncReport(save)).resolves.toBe('saved');
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(chrome.action.setIcon).not.toHaveBeenCalled();
+    expect(messageMocks.notifyDashboardUpdated).not.toHaveBeenCalled();
+  });
+
+  it('refreshes when a sync report changes the visible status', async () => {
+    const health = { offline: false, missingPermission: false, syncError: false };
+    contextMocks.getRuntimeHealth.mockResolvedValue(health);
+
+    await applySyncReport(async () => {
+      contextMocks.getRuntimeHealth.mockResolvedValue({
+        ...health,
+        syncError: true,
+        lastSyncError: 'No signaling server connection.',
+      });
+    });
+
     expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
   });
 
