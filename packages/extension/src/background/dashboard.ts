@@ -740,7 +740,7 @@ export async function reconcileOutboxEntries() {
 let shownSyncStatus: string | undefined;
 
 export async function refreshBadge() {
-  shownSyncStatus = await describeSyncStatus();
+  const syncStatus = await describeSyncStatus();
   await reconcileOutboxEntries();
   const [{ summary, drafts }, coops] = await Promise.all([buildSummary(), getCoops()]);
   const indicator = describeActionIndicator(summary);
@@ -750,6 +750,8 @@ export async function refreshBadge() {
   await chrome.action.setTitle({
     title: indicator.title,
   });
+  // Recorded only now, so that a refresh that fails is tried again on the next health report.
+  shownSyncStatus = syncStatus;
   void writePopupSnapshot(summary, coops, drafts);
   void notifyDashboardUpdated();
 }
