@@ -2,12 +2,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium, expect, test } = require('@playwright/test');
 const { ensureExtensionBuilt, extensionDir } = require('./helpers/extension-build.cjs');
+const { reportHang } = require('./helpers/hang-report.cjs');
 const { createMockMemberIdentity } = require('./helpers/mock-auth.cjs');
 
 const closeTimeoutMs = 5000;
 // Well under the test timeout, so a step that hangs is named instead of ending as "test timeout".
 const navigationTimeoutMs = 30_000;
-const runtimeMessageTimeoutMs = 60_000;
+const runtimeMessageTimeoutMs = 25_000;
+const profileDirs = new WeakMap();
 const popupSnapshotKey = 'coop:popup-snapshot';
 const appBaseUrl =
   process.env.COOP_PLAYWRIGHT_BASE_URL ||
@@ -237,11 +239,18 @@ async function getPopupSnapshot(page) {
 }
 
 async function sendRuntimeMessage(page, message) {
-  return withTimeout(
-    page.evaluate(async (payload) => chrome.runtime.sendMessage(payload), message),
-    runtimeMessageTimeoutMs,
-    `runtime message "${message.type}"`,
-  );
+  try {
+    return await withTimeout(
+      page.evaluate(async (payload) => chrome.runtime.sendMessage(payload), message),
+      runtimeMessageTimeoutMs,
+      `runtime message "${message.type}"`,
+    );
+  } catch (error) {
+    if (/timed out/.test(String(error))) {
+      await reportHang(profileDirs.get(page.context()), String(error));
+    }
+    throw error;
+  }
 }
 
 async function setAgentSkillAutoRun(page, skillId, enabled) {
@@ -446,6 +455,7 @@ async function waitForDashboardValue(page, select, timeoutMs = 30000, label = 'd
   }
 
   const knownCoops = (lastDashboard?.coops ?? []).map((candidate) => candidate.profile.name);
+  await reportHang(profileDirs.get(page.context()), `waiting for ${label}`);
   throw new Error(
     `Timed out waiting for ${label}. Last dashboard coops: ${knownCoops.join(', ') || 'none'}.`,
   );
@@ -587,11 +597,15 @@ async function launchExtensionProfile(userDataDir) {
     args: [
       `--disable-extensions-except=${extensionDir}`,
       `--load-extension=${extensionDir}`,
-      // The agent downloads a language model in the background. Whether it finishes mid-test depends
-      // on the runner's network, so keep the agent on its built-in fallback.
-      '--host-resolver-rules=MAP huggingface.co ~NOTFOUND, MAP *.huggingface.co ~NOTFOUND, MAP *.hf.co ~NOTFOUND',
+      '--remote-debugging-port=0',
+      ...(process.env.COOP_E2E_BLOCK_MODELS === '1'
+        ? [
+            '--host-resolver-rules=MAP huggingface.co ~NOTFOUND, MAP *.huggingface.co ~NOTFOUND, MAP *.hf.co ~NOTFOUND',
+          ]
+        : []),
     ],
   });
+  profileDirs.set(context, userDataDir);
 
   const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
   const extensionId = new URL(worker.url()).host;
@@ -1046,6 +1060,9 @@ test.describe('extension workflow', () => {
           name: 'Trusted Helpers',
         }),
       ).toBeVisible();
+      if (process.env.COOP_E2E_SAMPLE_REPORT === '1') {
+        await reportHang(profileDirs.get(creatorProfile.context), 'sample from a working run');
+      }
       await runAgentCycle(creatorProfile.page);
       let capitalFormationCompleted = false;
       let recentRunSummary = [];

@@ -1,13 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const {
-  webLlmComplete,
-  webLlmStatus,
-  transformersGenerate,
-  transformersLoad,
-  transformersTeardown,
-} = vi.hoisted(() => ({
+const { webLlmComplete, webLlmStatus, transformersPipeline } = vi.hoisted(() => ({
   webLlmComplete: vi.fn(),
   webLlmStatus: {
     ready: true,
@@ -16,9 +10,7 @@ const {
     error: undefined,
     model: 'Qwen2-0.5B-Instruct-q4f16_1-MLC',
   },
-  transformersGenerate: vi.fn(),
-  transformersLoad: vi.fn(async () => {}),
-  transformersTeardown: vi.fn(),
+  transformersPipeline: vi.fn(),
 }));
 
 vi.mock('../webllm-bridge', () => ({
@@ -38,20 +30,13 @@ vi.mock('../webllm-bridge', () => ({
   },
 }));
 
-vi.mock('../transformers-bridge', () => ({
-  AgentTransformersBridge: class {
-    ready = false;
-    initializing = false;
-    async load() {
-      await transformersLoad();
-      this.ready = true;
-    }
-    generate = transformersGenerate;
-    teardown() {
-      transformersTeardown();
-      this.ready = false;
-    }
+vi.mock('@huggingface/transformers', () => ({
+  env: {
+    allowLocalModels: false,
+    useBrowserCache: true,
+    backends: { onnx: { wasm: { wasmPaths: undefined } } },
   },
+  pipeline: vi.fn(async () => transformersPipeline),
 }));
 
 import { createCoopDb, listAgentBenchmarkRecords } from '@coop/shared';
@@ -118,20 +103,19 @@ describe('agent provider benchmarks', () => {
 
   beforeEach(() => {
     db = createCoopDb(`coop-agent-benchmarks-${crypto.randomUUID()}`);
-    transformersGenerate.mockReset();
-    transformersLoad.mockReset().mockResolvedValue(undefined);
-    transformersTeardown.mockReset();
+    transformersPipeline.mockReset();
     webLlmComplete.mockReset();
 
-    transformersGenerate.mockImplementation(async (prompt: string) => {
+    transformersPipeline.mockImplementation(async (messages: Array<{ content: string }>) => {
+      const prompt = messages[0]?.content ?? '';
       if (prompt.includes('tab-router-output')) {
-        return replyForSchema('tab-router-output');
+        return [{ generated_text: replyForSchema('tab-router-output') }];
       }
       if (prompt.includes('opportunity-extractor-output')) {
-        return replyForSchema('opportunity-extractor-output', true);
+        return [{ generated_text: replyForSchema('opportunity-extractor-output', true) }];
       }
       if (prompt.includes('capital-formation-brief-output')) {
-        return replyForSchema('capital-formation-brief-output');
+        return [{ generated_text: replyForSchema('capital-formation-brief-output') }];
       }
       throw new Error(`Unexpected prompt: ${prompt}`);
     });

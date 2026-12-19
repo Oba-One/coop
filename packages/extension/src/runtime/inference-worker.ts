@@ -8,17 +8,9 @@ import { resolveOnnxRuntimeWasmPaths } from './onnx-assets';
  * Communication uses a simple message protocol.
  */
 
-export type InferenceSampling = { temperature: number; doSample: boolean };
-
 export type InferenceWorkerRequest =
-  | { type: 'init'; device?: 'wasm' }
-  | {
-      type: 'refine';
-      id: string;
-      prompt: string;
-      maxTokens?: number;
-      sampling?: InferenceSampling;
-    }
+  | { type: 'init' }
+  | { type: 'refine'; id: string; prompt: string; maxTokens?: number }
   | { type: 'cancel' }
   | { type: 'status' };
 
@@ -35,7 +27,6 @@ export type InferenceWorkerResponse =
 
 const MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
 const DEFAULT_MAX_TOKENS = 128;
-const DEFAULT_SAMPLING: InferenceSampling = { temperature: 0.3, doSample: true };
 
 type StatusResponse = Extract<InferenceWorkerResponse, { type: 'status' }>;
 
@@ -53,7 +44,7 @@ let stoppingCriteria: { interrupt(): void; reset(): void } | null = null;
 let stoppingCriteriaList: { criteria: unknown[] } | null = null;
 let inferenceWorkerStarted = false;
 
-async function ensureModel(device?: 'wasm') {
+async function ensureModel() {
   if (pipeline) return;
 
   currentStatus = { type: 'status', status: 'loading', model: MODEL_ID };
@@ -86,7 +77,7 @@ async function ensureModel(device?: 'wasm') {
       }
     };
 
-    const hasWebGpu = device !== 'wasm' && typeof navigator !== 'undefined' && 'gpu' in navigator;
+    const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     if (hasWebGpu) {
       try {
         pipeline = (await createPipeline('text-generation', MODEL_ID, {
@@ -124,12 +115,7 @@ async function ensureModel(device?: 'wasm') {
   }
 }
 
-async function handleRefine(
-  id: string,
-  prompt: string,
-  maxTokens: number,
-  sampling: InferenceSampling,
-) {
+async function handleRefine(id: string, prompt: string, maxTokens: number) {
   try {
     await ensureModel();
 
@@ -146,8 +132,8 @@ async function handleRefine(
     if (!pipeline) throw new Error('Inference pipeline not initialized');
     const result = await pipeline(messages, {
       max_new_tokens: maxTokens,
-      temperature: sampling.temperature,
-      do_sample: sampling.doSample,
+      temperature: 0.3,
+      do_sample: true,
       return_full_text: false,
       stopping_criteria: stoppingCriteriaList,
     });
@@ -204,18 +190,13 @@ export function startInferenceWorker() {
 
     switch (msg.type) {
       case 'init':
-        ensureModel(msg.device).catch((e) => {
+        ensureModel().catch((e) => {
           self.postMessage({ type: 'status', status: 'failed', error: String(e) });
         });
         break;
 
       case 'refine':
-        handleRefine(
-          msg.id,
-          msg.prompt,
-          msg.maxTokens ?? DEFAULT_MAX_TOKENS,
-          msg.sampling ?? DEFAULT_SAMPLING,
-        ).catch((e) => {
+        handleRefine(msg.id, msg.prompt, msg.maxTokens ?? DEFAULT_MAX_TOKENS).catch((e) => {
           self.postMessage({ type: 'refine-error', id: msg.id, error: String(e) });
         });
         break;

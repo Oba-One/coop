@@ -56,9 +56,16 @@ jobs:
           retention-days: 14
 
   core-loop:
-    name: Core Loop E2E
+    name: Core Loop E2E (${{ matrix.models }} ${{ matrix.copy }})
     runs-on: ubuntu-24.04
-    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        models: [allowed, blocked]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      COOP_E2E_BLOCK_MODELS: ${{ matrix.models == 'blocked' && '1' || '0' }}
+      COOP_E2E_SAMPLE_REPORT: ${{ matrix.copy == 1 && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -71,6 +78,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: core-loop-e2e-results-${{ github.run_attempt }}
+          name: core-loop-e2e-results-${{ matrix.models }}-${{ matrix.copy }}-${{ github.run_attempt }}
           path: test-results/
           retention-days: 14
