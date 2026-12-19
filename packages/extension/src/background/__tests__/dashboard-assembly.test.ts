@@ -578,6 +578,25 @@ describe('dashboard assembly', () => {
     expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
   });
 
+  it('tries again on the next report when a refresh fails', async () => {
+    const health = { offline: false, missingPermission: false, syncError: false };
+    contextMocks.getRuntimeHealth.mockResolvedValue(health);
+    await refreshBadge();
+    messageMocks.notifyDashboardUpdated.mockClear();
+    contextMocks.getRuntimeHealth.mockResolvedValue({
+      ...health,
+      syncError: true,
+      lastSyncError: 'Sync stopped.',
+    });
+
+    vi.mocked(chrome.action.setIcon).mockRejectedValueOnce(new Error('icon failed'));
+    await expect(refreshIfSyncStatusChanged()).rejects.toThrow('icon failed');
+    expect(messageMocks.notifyDashboardUpdated).not.toHaveBeenCalled();
+
+    await refreshIfSyncStatusChanged();
+    expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
+  });
+
   it('returns a scoped dashboard payload with operator data filtered to the active coop', async () => {
     const dashboard = await getDashboard();
 
