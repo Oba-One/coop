@@ -32,7 +32,11 @@ export function connectWebsocketSync(
   });
   // Emitted just before y-websocket works out its next reconnect delay.
   provider.on('connection-close', () => {
-    if (connectedAt === undefined) return;
+    if (connectedAt === undefined) {
+      // It never opened, so this is an ordinary outage. Recover quickly when the network returns.
+      provider.maxBackoffTime = defaultMaxBackoffMs;
+      return;
+    }
     droppedInARow = Date.now() - connectedAt < stableConnectionMs ? droppedInARow + 1 : 0;
     connectedAt = undefined;
     provider.wsUnsuccessfulReconnects = droppedInARow;

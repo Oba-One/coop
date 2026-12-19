@@ -697,13 +697,6 @@ function scheduleRuntimeHealthReport(
   binding.healthTimer = window.setTimeout(() => {
     const health = summarizeSyncTransportHealth(providers.webrtc, providers.websocket);
     const encoded = encodeCoopDoc(binding.doc);
-    void chrome.runtime.sendMessage({
-      type: 'report-sync-health',
-      payload: {
-        syncError: health.syncError,
-        note: health.note,
-      },
-    });
     void reportCoopSyncRuntime({
       lastRefreshedAt: runtimeNow(),
       mode: resolveMode(health),
@@ -724,7 +717,16 @@ function scheduleRuntimeHealthReport(
       activeCoopIds: [...bindings.values()].map((candidate) => candidate.coopId),
       activeBindingKeys: [...bindings.values()].map((candidate) => candidate.key),
       ...buildRuntimeStats(),
-    });
+    }).then(() =>
+      // Sent last: this is the report that refreshes views, and they read the details above.
+      chrome.runtime.sendMessage({
+        type: 'report-sync-health',
+        payload: {
+          syncError: health.syncError,
+          note: health.note,
+        },
+      }),
+    );
   }, delay);
 }
 

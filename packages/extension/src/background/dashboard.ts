@@ -736,7 +736,11 @@ export async function reconcileOutboxEntries() {
   await pruneOutbox(db).catch(() => 0);
 }
 
+/** Undefined after a service worker restart, so the next health report refreshes once. */
+let shownSyncStatus: string | undefined;
+
 export async function refreshBadge() {
+  shownSyncStatus = await describeSyncStatus();
   await reconcileOutboxEntries();
   const [{ summary, drafts }, coops] = await Promise.all([buildSummary(), getCoops()]);
   const indicator = describeActionIndicator(summary);
@@ -751,17 +755,14 @@ export async function refreshBadge() {
 }
 
 /**
- * Saves a report from the sync connection, and refreshes the badge and open views only when the
- * sync status people see has changed. Reports can arrive many times a second while a connection is
- * unstable, and a refresh makes every open view reload its data.
+ * Refreshes the badge and open views only when the sync status people see has changed since the
+ * last refresh. Health reports can arrive many times a second while a connection is unstable, and
+ * a refresh makes every open view reload its data.
  */
-export async function applySyncReport<T>(save: () => Promise<T>): Promise<T> {
-  const before = await describeSyncStatus();
-  const result = await save();
-  if ((await describeSyncStatus()) !== before) {
+export async function refreshIfSyncStatusChanged() {
+  if ((await describeSyncStatus()) !== shownSyncStatus) {
     await refreshBadge();
   }
-  return result;
 }
 
 async function describeSyncStatus() {
