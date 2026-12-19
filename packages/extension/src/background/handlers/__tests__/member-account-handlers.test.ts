@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@coop/shared', () => ({
+const appConfig = vi.hoisted(() => ({ onchainMode: 'live' as 'mock' | 'live' }));
+
+vi.mock('@coop/shared', async (importOriginal) => ({
+  resolveMemberAccountMode: (await importOriginal<typeof import('@coop/shared')>())
+    .resolveMemberAccountMode,
   getAuthSession: vi.fn(),
   getLocalMemberSignerBinding: vi.fn(),
   createMemberAccountRecord: vi.fn((input) => ({
@@ -71,7 +75,9 @@ vi.mock('../../context', () => ({
   db: {},
   getCoops: vi.fn(),
   saveState: vi.fn(async () => undefined),
-  configuredOnchainMode: 'live',
+  get configuredOnchainMode() {
+    return appConfig.onchainMode;
+  },
   configuredPimlicoApiKey: 'test-key',
   configuredGreenGoodsWorkSchemaUid:
     '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
@@ -90,6 +96,7 @@ const operator = await import('../../operator');
 
 afterEach(() => {
   vi.clearAllMocks();
+  appConfig.onchainMode = 'live';
 });
 
 describe('handleProvisionMemberOnchainAccount', () => {
@@ -106,6 +113,52 @@ describe('handleProvisionMemberOnchainAccount', () => {
       error: expect.stringContaining('passkey session'),
     });
   });
+
+  it.each([
+    { safeCapability: 'executed', expectedMode: 'live', coopKind: 'a coop with a live Safe' },
+    { safeCapability: 'stubbed', expectedMode: 'mock', coopKind: 'a demo coop' },
+    { safeCapability: 'unavailable', expectedMode: 'mock', coopKind: 'a coop without a Safe' },
+  ] as const)(
+    'gives a mock build a $expectedMode address in $coopKind',
+    async ({ safeCapability, expectedMode }) => {
+      appConfig.onchainMode = 'mock';
+      const member = {
+        id: 'member-1',
+        displayName: 'Mina',
+        address: '0x9999999999999999999999999999999999999999',
+        role: 'member',
+      };
+      vi.mocked(shared.getAuthSession).mockResolvedValue({
+        primaryAddress: member.address,
+        passkey: { id: 'cred-abc', publicKey: '0x1234abcd', rpId: 'coop.local' },
+      } as never);
+      vi.mocked(context.getCoops).mockResolvedValue([
+        {
+          profile: { id: 'coop-1' },
+          onchainState: { chainKey: 'arbitrum', safeCapability },
+          members: [member],
+          memberAccounts: [],
+          greenGoods: { enabled: true, memberBindings: [] },
+        },
+      ] as never);
+      vi.mocked(operator.findAuthenticatedCoopMember).mockReturnValue(member as never);
+
+      const result = await handleProvisionMemberOnchainAccount({
+        type: 'provision-member-onchain-account',
+        payload: { coopId: 'coop-1', memberId: 'member-1' },
+      });
+
+      expect(result.ok).toBe(true);
+      expect(shared.predictMemberAccountAddress).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: expectedMode }),
+      );
+      expect(shared.markAccountPredicted).toHaveBeenCalledWith(
+        expect.anything(),
+        '0x1111111111111111111111111111111111111111',
+        expectedMode,
+      );
+    },
+  );
 
   it('predicts an account address, stores a local signer binding, and persists state', async () => {
     vi.mocked(shared.getAuthSession).mockResolvedValue({

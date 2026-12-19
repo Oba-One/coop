@@ -18,6 +18,7 @@ import {
   predictMemberAccountAddress,
   provisionMemberAccounts,
   reactivateMemberAccount,
+  resolveMemberAccountMode,
   resolveMembersNeedingAccounts,
   suspendMemberAccount,
 } from '../member-account';
@@ -161,7 +162,7 @@ describe('markAccountPredicted', () => {
       chainKey: 'sepolia',
     });
 
-    const predicted = markAccountPredicted(record, DEPLOYED_ADDRESS);
+    const predicted = markAccountPredicted(record, DEPLOYED_ADDRESS, 'live');
 
     expect(predicted.status).toBe('predicted');
     expect(predicted.accountAddress).toBe(DEPLOYED_ADDRESS);
@@ -545,6 +546,21 @@ describe('createLocalMemberSignerBinding', () => {
     expect(binding.accountAddress).toBe(DEPLOYED_ADDRESS);
     expect(binding.passkeyCredentialId).toBe('cred-abc');
     expect(binding.lastUsedAt).toBe(binding.createdAt);
+  });
+});
+
+describe('resolveMemberAccountMode', () => {
+  it('uses demo addresses only when neither the app nor the Safe is live', () => {
+    const mode = (
+      appMode: 'mock' | 'live',
+      safeCapability: 'stubbed' | 'unavailable' | 'executed',
+    ) => resolveMemberAccountMode({ appMode, onchainState: { safeCapability } });
+
+    expect(mode('mock', 'stubbed')).toBe('mock');
+    expect(mode('mock', 'unavailable')).toBe('mock');
+    expect(mode('mock', 'executed')).toBe('live');
+    expect(mode('live', 'stubbed')).toBe('live');
+    expect(mode('live', 'executed')).toBe('live');
   });
 });
 

@@ -1,4 +1,9 @@
-import { type CoopSharedState, formatCoopSpaceTypeLabel, getCoopChainLabel } from '@coop/shared';
+import {
+  type CoopSharedState,
+  formatCoopSpaceTypeLabel,
+  getCoopChainLabel,
+  resolveMemberAccountMode,
+} from '@coop/shared';
 import type { DashboardResponse } from '../../../runtime/messages';
 import { Tooltip } from '../../shared/Tooltip';
 import { getAddressExplorerUrl, truncateAddress } from '../helpers';
@@ -39,6 +44,11 @@ export function NestMembersSection({
         (member) => member.address === orchestration.authSession?.primaryAddress,
       )?.id
     : undefined;
+  const hasDemoMemberAddresses =
+    resolveMemberAccountMode({
+      appMode: runtimeConfig?.onchainMode ?? 'live',
+      onchainState: activeCoop.onchainState,
+    }) === 'mock';
 
   return (
     <>
@@ -92,17 +102,24 @@ export function NestMembersSection({
                     {advancedControls && memberAccount?.accountAddress ? (
                       <>
                         {' · '}
-                        <a
-                          href={getAddressExplorerUrl(
-                            memberAccount.accountAddress,
-                            activeCoop.onchainState.chainKey,
-                          )}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="source-link"
-                        >
-                          {truncateAddress(memberAccount.accountAddress)}
-                        </a>{' '}
+                        {hasDemoMemberAddresses ? (
+                          <>
+                            {truncateAddress(memberAccount.accountAddress)} (demo address, do not
+                            send funds)
+                          </>
+                        ) : (
+                          <a
+                            href={getAddressExplorerUrl(
+                              memberAccount.accountAddress,
+                              activeCoop.onchainState.chainKey,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="source-link"
+                          >
+                            {truncateAddress(memberAccount.accountAddress)}
+                          </a>
+                        )}{' '}
                         <span className="badge">{memberAccount.accountType}</span>
                       </>
                     ) : null}
