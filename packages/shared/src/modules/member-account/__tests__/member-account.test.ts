@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Member, MemberOnchainAccount } from '../../../contracts/schema';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AuthSession, Member, MemberOnchainAccount } from '../../../contracts/schema';
 import {
   computeMemberAccountStatus,
   createLocalMemberSignerBinding,
@@ -15,6 +15,7 @@ import {
   markAccountDeploying,
   markAccountPredicted,
   markAccountRecovery,
+  predictMemberAccountAddress,
   provisionMemberAccounts,
   reactivateMemberAccount,
   resolveMembersNeedingAccounts,
@@ -545,4 +546,86 @@ describe('createLocalMemberSignerBinding', () => {
     expect(binding.passkeyCredentialId).toBe('cred-abc');
     expect(binding.lastUsedAt).toBe(binding.createdAt);
   });
+});
+
+describe('markAccountPredicted in mock mode', () => {
+  it('warns that the address is not a real account', () => {
+    const account = createMemberAccountRecord({
+      memberId: 'member-1',
+      coopId: 'coop-1',
+      ownerPasskeyCredentialId: 'cred-abc',
+      chainKey: 'sepolia',
+    });
+
+    const mock = markAccountPredicted(account, DEPLOYED_ADDRESS, 'mock');
+    const live = markAccountPredicted(account, DEPLOYED_ADDRESS, 'live');
+
+    expect(mock.status).toBe('predicted');
+    expect(mock.statusNote).toContain('do not send funds');
+    expect(live.statusNote).toContain('ready for lazy deployment');
+  });
+});
+
+describe('predictMemberAccountAddress', () => {
+  const authSession: AuthSession = {
+    authMode: 'passkey',
+    displayName: 'Alice',
+    primaryAddress: '0x1234567890123456789012345678901234567890',
+    createdAt: '2026-03-20T00:00:00.000Z',
+    identityWarning: 'Device-bound identity',
+    passkey: {
+      id: 'cred-abc',
+      publicKey: `0x${'ab'.repeat(64)}`,
+      rpId: 'mock.coop.local',
+    },
+  };
+  const member = {
+    authSession,
+    coopId: 'coop-1',
+    memberId: 'member-1',
+    chainKey: 'sepolia',
+  } as const;
+
+  function stubUnreachableNetwork() {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns a repeatable address in mock mode without using the network', async () => {
+    const fetchMock = stubUnreachableNetwork();
+
+    const first = await predictMemberAccountAddress({ ...member, mode: 'mock' });
+    const second = await predictMemberAccountAddress({ ...member, mode: 'mock' });
+
+    expect(first).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(second).toBe(first);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('gives each member, coop and chain its own mock address', async () => {
+    stubUnreachableNetwork();
+
+    const addresses = await Promise.all([
+      predictMemberAccountAddress({ ...member, mode: 'mock' }),
+      predictMemberAccountAddress({ ...member, mode: 'mock', memberId: 'member-2' }),
+      predictMemberAccountAddress({ ...member, mode: 'mock', coopId: 'coop-2' }),
+      predictMemberAccountAddress({ ...member, mode: 'mock', chainKey: 'arbitrum' }),
+    ]);
+
+    expect(new Set(addresses).size).toBe(addresses.length);
+  });
+
+  it('still asks the chain in live mode and reports an unreachable endpoint', async () => {
+    const fetchMock = stubUnreachableNetwork();
+
+    await expect(predictMemberAccountAddress({ ...member, mode: 'live' })).rejects.toThrow(
+      'HTTP request failed',
+    );
+    expect(fetchMock).toHaveBeenCalled();
+  }, 15_000);
 });

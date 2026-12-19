@@ -153,6 +153,7 @@ describe('handleProvisionMemberOnchainAccount', () => {
 
     expect(result.ok).toBe(true);
     expect(shared.predictMemberAccountAddress).toHaveBeenCalledWith({
+      mode: 'live',
       authSession: expect.objectContaining({
         primaryAddress: '0x9999999999999999999999999999999999999999',
       }),
