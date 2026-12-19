@@ -7,7 +7,9 @@ const {
   webLlmComplete,
   webLlmPrewarm,
   webLlmStatus,
-  transformersPipeline,
+  transformersGenerate,
+  transformersLoad,
+  transformersTeardown,
 } = vi.hoisted(() => ({
   gemma4Complete: vi.fn(),
   gemma4Prewarm: vi.fn(),
@@ -27,7 +29,9 @@ const {
     error: undefined,
     model: 'Qwen2-0.5B-Instruct-q4f16_1-MLC',
   },
-  transformersPipeline: vi.fn(),
+  transformersGenerate: vi.fn(),
+  transformersLoad: vi.fn(async () => {}),
+  transformersTeardown: vi.fn(),
 }));
 
 vi.mock('../agent/webllm-bridge', () => ({
@@ -61,13 +65,20 @@ vi.mock('../agent/gemma4-bridge', () => ({
   getGemma4ToolNameForSkill: vi.fn(() => undefined),
 }));
 
-vi.mock('@huggingface/transformers', () => ({
-  env: {
-    allowLocalModels: false,
-    useBrowserCache: true,
-    backends: { onnx: { wasm: { wasmPaths: undefined } } },
+vi.mock('../agent/transformers-bridge', () => ({
+  AgentTransformersBridge: class {
+    ready = false;
+    initializing = false;
+    async load() {
+      await transformersLoad();
+      this.ready = true;
+    }
+    generate = transformersGenerate;
+    teardown() {
+      transformersTeardown();
+      this.ready = false;
+    }
   },
-  pipeline: vi.fn(async () => transformersPipeline),
 }));
 
 import {
@@ -190,7 +201,9 @@ describe('agent model provider fallback', () => {
     gemma4Status.error = undefined;
     gemma4Status.initProgress = 0;
     gemma4Status.initMessage = '';
-    transformersPipeline.mockReset();
+    transformersGenerate.mockReset();
+    transformersLoad.mockReset().mockResolvedValue(undefined);
+    transformersTeardown.mockReset();
     webLlmStatus.ready = false;
     webLlmStatus.error = undefined;
     webLlmStatus.initProgress = 0;
@@ -239,19 +252,17 @@ describe('agent model provider fallback', () => {
   it('falls back from WebLLM to transformers', async () => {
     webLlmStatus.ready = true;
     webLlmComplete.mockRejectedValue(new Error('WebLLM unavailable'));
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          title: 'Capital brief',
-          summary: 'A concise funding brief.',
-          whyItMatters: 'It matches coop purpose.',
-          suggestedNextStep: 'Review with the funding circle.',
-          tags: ['funding'],
-          targetCoopIds: ['coop-1'],
-          supportingCandidateIds: ['candidate-1'],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        title: 'Capital brief',
+        summary: 'A concise funding brief.',
+        whyItMatters: 'It matches coop purpose.',
+        suggestedNextStep: 'Review with the funding circle.',
+        tags: ['funding'],
+        targetCoopIds: ['coop-1'],
+        supportingCandidateIds: ['candidate-1'],
+      }),
+    );
 
     const result = await completeSkillOutput({
       preferredProvider: 'webllm',
@@ -269,19 +280,17 @@ describe('agent model provider fallback', () => {
     vi.useFakeTimers();
     webLlmStatus.ready = true;
     webLlmComplete.mockImplementation(() => new Promise(() => {}));
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          title: 'Capital brief',
-          summary: 'A concise funding brief.',
-          whyItMatters: 'It matches coop purpose.',
-          suggestedNextStep: 'Review with the funding circle.',
-          tags: ['funding'],
-          targetCoopIds: ['coop-1'],
-          supportingCandidateIds: ['candidate-1'],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        title: 'Capital brief',
+        summary: 'A concise funding brief.',
+        whyItMatters: 'It matches coop purpose.',
+        suggestedNextStep: 'Review with the funding circle.',
+        tags: ['funding'],
+        targetCoopIds: ['coop-1'],
+        supportingCandidateIds: ['candidate-1'],
+      }),
+    );
 
     const resultPromise = completeSkillOutput({
       preferredProvider: 'webllm',
@@ -302,7 +311,7 @@ describe('agent model provider fallback', () => {
   it('falls back to heuristics when model providers fail', async () => {
     webLlmStatus.ready = true;
     webLlmComplete.mockRejectedValue(new Error('WebLLM unavailable'));
-    transformersPipeline.mockRejectedValue(new Error('Transformers unavailable'));
+    transformersGenerate.mockRejectedValue(new Error('Transformers unavailable'));
 
     const result = await completeSkillOutput({
       preferredProvider: 'webllm',
@@ -316,9 +325,9 @@ describe('agent model provider fallback', () => {
     expect((result.output as Record<string, unknown>).summary).toContain('Recent activity');
   });
 
-  it('falls back to heuristics when warmed transformers completion hangs past the skill timeout', async () => {
+  it('stops a transformers completion that hangs past the skill timeout and falls back to heuristics', async () => {
     vi.useFakeTimers();
-    transformersPipeline.mockImplementation(() => new Promise(() => {}));
+    transformersGenerate.mockImplementation(() => new Promise(() => {}));
 
     const resultPromise = completeSkillOutput({
       preferredProvider: 'transformers',
@@ -328,14 +337,15 @@ describe('agent model provider fallback', () => {
       heuristicContext: 'A local ecological funding lead with strong community fit.',
     });
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     const result = await resultPromise;
 
     expect(result.provider).toBe('heuristic');
     expect((result.output as Record<string, unknown>).title).toBe(
       'Potential capital formation opportunity',
     );
-    expect(transformersPipeline).toHaveBeenCalledTimes(2);
+    expect(transformersGenerate).toHaveBeenCalledTimes(1);
+    expect(transformersTeardown).toHaveBeenCalledTimes(1);
   });
 
   it('retries once with error context on parse failure then succeeds', async () => {
@@ -395,19 +405,17 @@ describe('agent model provider fallback', () => {
         durationMs: 10,
       });
 
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          title: 'Capital brief',
-          summary: 'A concise funding brief.',
-          whyItMatters: 'It matches coop purpose.',
-          suggestedNextStep: 'Review with the funding circle.',
-          tags: ['funding'],
-          targetCoopIds: [],
-          supportingCandidateIds: [],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        title: 'Capital brief',
+        summary: 'A concise funding brief.',
+        whyItMatters: 'It matches coop purpose.',
+        suggestedNextStep: 'Review with the funding circle.',
+        tags: ['funding'],
+        targetCoopIds: [],
+        supportingCandidateIds: [],
+      }),
+    );
 
     const result = await completeSkillOutput({
       preferredProvider: 'webllm',
@@ -423,26 +431,24 @@ describe('agent model provider fallback', () => {
   });
 
   it('uses heuristic tab routing on transformers cold start while warming the pipeline', async () => {
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          routings: [
-            {
-              sourceCandidateId: 'candidate-1',
-              extractId: 'extract-1',
-              coopId: 'coop-1',
-              relevanceScore: 0.42,
-              matchedRitualLenses: ['capital-formation'],
-              category: 'funding-lead',
-              tags: ['funding'],
-              rationale: 'Funding overlap.',
-              suggestedNextStep: 'Review it.',
-              archiveWorthinessHint: true,
-            },
-          ],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        routings: [
+          {
+            sourceCandidateId: 'candidate-1',
+            extractId: 'extract-1',
+            coopId: 'coop-1',
+            relevanceScore: 0.42,
+            matchedRitualLenses: ['capital-formation'],
+            category: 'funding-lead',
+            tags: ['funding'],
+            rationale: 'Funding overlap.',
+            suggestedNextStep: 'Review it.',
+            archiveWorthinessHint: true,
+          },
+        ],
+      }),
+    );
 
     const result = await completeSkillOutput({
       preferredProvider: 'transformers',
@@ -489,25 +495,23 @@ describe('agent model provider fallback', () => {
   });
 
   it('uses heuristic opportunity extraction on transformers cold start while warming the pipeline', async () => {
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          candidates: [
-            {
-              id: 'candidate-1',
-              title: 'Community watershed grant',
-              summary: 'A strong watershed funding lead.',
-              rationale: 'It overlaps with the coop purpose.',
-              regionTags: ['ca'],
-              ecologyTags: ['watershed'],
-              fundingSignals: ['grant'],
-              priority: 0.9,
-              recommendedNextStep: 'Review it.',
-            },
-          ],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        candidates: [
+          {
+            id: 'candidate-1',
+            title: 'Community watershed grant',
+            summary: 'A strong watershed funding lead.',
+            rationale: 'It overlaps with the coop purpose.',
+            regionTags: ['ca'],
+            ecologyTags: ['watershed'],
+            fundingSignals: ['grant'],
+            priority: 0.9,
+            recommendedNextStep: 'Review it.',
+          },
+        ],
+      }),
+    );
 
     const result = await completeSkillOutput({
       preferredProvider: 'transformers',
@@ -526,23 +530,21 @@ describe('agent model provider fallback', () => {
   });
 
   it('uses heuristic entity extraction on transformers cold start while warming the pipeline', async () => {
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          entities: [
-            {
-              id: 'entity-1',
-              type: 'organization',
-              name: 'Coop Town',
-              confidence: 0.95,
-              aliases: [],
-              provenance: [],
-            },
-          ],
-          relationships: [],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        entities: [
+          {
+            id: 'entity-1',
+            type: 'organization',
+            name: 'Coop Town',
+            confidence: 0.95,
+            aliases: [],
+            provenance: [],
+          },
+        ],
+        relationships: [],
+      }),
+    );
 
     const result = await completeSkillOutput({
       preferredProvider: 'transformers',
@@ -574,7 +576,7 @@ describe('agent model provider fallback', () => {
   });
 
   it('keeps using heuristic opportunity extraction while transformers are still warming', async () => {
-    transformersPipeline.mockImplementation(() => new Promise(() => {}));
+    transformersLoad.mockImplementation(() => new Promise(() => {}));
 
     const warmingResult = await completeSkillOutput({
       preferredProvider: 'transformers',
@@ -602,19 +604,17 @@ describe('agent model provider fallback', () => {
   });
 
   it('passes manifest maxTokens through to transformers', async () => {
-    transformersPipeline.mockResolvedValue([
-      {
-        generated_text: JSON.stringify({
-          title: 'Capital brief',
-          summary: 'A concise funding brief.',
-          whyItMatters: 'It matches coop purpose.',
-          suggestedNextStep: 'Review with the funding circle.',
-          tags: ['funding'],
-          targetCoopIds: ['coop-1'],
-          supportingCandidateIds: ['candidate-1'],
-        }),
-      },
-    ]);
+    transformersGenerate.mockResolvedValue(
+      JSON.stringify({
+        title: 'Capital brief',
+        summary: 'A concise funding brief.',
+        whyItMatters: 'It matches coop purpose.',
+        suggestedNextStep: 'Review with the funding circle.',
+        tags: ['funding'],
+        targetCoopIds: ['coop-1'],
+        supportingCandidateIds: ['candidate-1'],
+      }),
+    );
 
     const result = await completeSkillOutput({
       preferredProvider: 'transformers',
@@ -626,11 +626,9 @@ describe('agent model provider fallback', () => {
     });
 
     expect(result.provider).toBe('transformers');
-    expect(transformersPipeline).toHaveBeenCalledWith(
-      expect.any(Array),
-      expect.objectContaining({
-        max_new_tokens: 321,
-      }),
+    expect(transformersGenerate).toHaveBeenCalledWith(
+      expect.stringContaining('Write a funding brief.'),
+      { maxTokens: 321 },
     );
   });
 });

@@ -1,7 +1,13 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { webLlmComplete, webLlmStatus, transformersPipeline } = vi.hoisted(() => ({
+const {
+  webLlmComplete,
+  webLlmStatus,
+  transformersGenerate,
+  transformersLoad,
+  transformersTeardown,
+} = vi.hoisted(() => ({
   webLlmComplete: vi.fn(),
   webLlmStatus: {
     ready: true,
@@ -10,7 +16,9 @@ const { webLlmComplete, webLlmStatus, transformersPipeline } = vi.hoisted(() => 
     error: undefined,
     model: 'Qwen2-0.5B-Instruct-q4f16_1-MLC',
   },
-  transformersPipeline: vi.fn(),
+  transformersGenerate: vi.fn(),
+  transformersLoad: vi.fn(async () => {}),
+  transformersTeardown: vi.fn(),
 }));
 
 vi.mock('../webllm-bridge', () => ({
@@ -30,13 +38,20 @@ vi.mock('../webllm-bridge', () => ({
   },
 }));
 
-vi.mock('@huggingface/transformers', () => ({
-  env: {
-    allowLocalModels: false,
-    useBrowserCache: true,
-    backends: { onnx: { wasm: { wasmPaths: undefined } } },
+vi.mock('../transformers-bridge', () => ({
+  AgentTransformersBridge: class {
+    ready = false;
+    initializing = false;
+    async load() {
+      await transformersLoad();
+      this.ready = true;
+    }
+    generate = transformersGenerate;
+    teardown() {
+      transformersTeardown();
+      this.ready = false;
+    }
   },
-  pipeline: vi.fn(async () => transformersPipeline),
 }));
 
 import { createCoopDb, listAgentBenchmarkRecords } from '@coop/shared';
@@ -103,19 +118,20 @@ describe('agent provider benchmarks', () => {
 
   beforeEach(() => {
     db = createCoopDb(`coop-agent-benchmarks-${crypto.randomUUID()}`);
-    transformersPipeline.mockReset();
+    transformersGenerate.mockReset();
+    transformersLoad.mockReset().mockResolvedValue(undefined);
+    transformersTeardown.mockReset();
     webLlmComplete.mockReset();
 
-    transformersPipeline.mockImplementation(async (messages: Array<{ content: string }>) => {
-      const prompt = messages[0]?.content ?? '';
+    transformersGenerate.mockImplementation(async (prompt: string) => {
       if (prompt.includes('tab-router-output')) {
-        return [{ generated_text: replyForSchema('tab-router-output') }];
+        return replyForSchema('tab-router-output');
       }
       if (prompt.includes('opportunity-extractor-output')) {
-        return [{ generated_text: replyForSchema('opportunity-extractor-output', true) }];
+        return replyForSchema('opportunity-extractor-output', true);
       }
       if (prompt.includes('capital-formation-brief-output')) {
-        return [{ generated_text: replyForSchema('capital-formation-brief-output') }];
+        return replyForSchema('capital-formation-brief-output');
       }
       throw new Error(`Unexpected prompt: ${prompt}`);
     });

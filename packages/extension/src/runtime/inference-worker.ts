@@ -8,9 +8,17 @@ import { resolveOnnxRuntimeWasmPaths } from './onnx-assets';
  * Communication uses a simple message protocol.
  */
 
+export type InferenceSampling = { temperature: number; doSample: boolean };
+
 export type InferenceWorkerRequest =
-  | { type: 'init' }
-  | { type: 'refine'; id: string; prompt: string; maxTokens?: number }
+  | { type: 'init'; device?: 'wasm' }
+  | {
+      type: 'refine';
+      id: string;
+      prompt: string;
+      maxTokens?: number;
+      sampling?: InferenceSampling;
+    }
   | { type: 'cancel' }
   | { type: 'status' };
 
@@ -27,6 +35,7 @@ export type InferenceWorkerResponse =
 
 const MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
 const DEFAULT_MAX_TOKENS = 128;
+const DEFAULT_SAMPLING: InferenceSampling = { temperature: 0.3, doSample: true };
 
 type StatusResponse = Extract<InferenceWorkerResponse, { type: 'status' }>;
 
@@ -44,7 +53,7 @@ let stoppingCriteria: { interrupt(): void; reset(): void } | null = null;
 let stoppingCriteriaList: { criteria: unknown[] } | null = null;
 let inferenceWorkerStarted = false;
 
-async function ensureModel() {
+async function ensureModel(device?: 'wasm') {
   if (pipeline) return;
 
   currentStatus = { type: 'status', status: 'loading', model: MODEL_ID };
@@ -77,7 +86,7 @@ async function ensureModel() {
       }
     };
 
-    const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+    const hasWebGpu = device !== 'wasm' && typeof navigator !== 'undefined' && 'gpu' in navigator;
     if (hasWebGpu) {
       try {
         pipeline = (await createPipeline('text-generation', MODEL_ID, {
@@ -115,7 +124,12 @@ async function ensureModel() {
   }
 }
 
-async function handleRefine(id: string, prompt: string, maxTokens: number) {
+async function handleRefine(
+  id: string,
+  prompt: string,
+  maxTokens: number,
+  sampling: InferenceSampling,
+) {
   try {
     await ensureModel();
 
@@ -132,8 +146,8 @@ async function handleRefine(id: string, prompt: string, maxTokens: number) {
     if (!pipeline) throw new Error('Inference pipeline not initialized');
     const result = await pipeline(messages, {
       max_new_tokens: maxTokens,
-      temperature: 0.3,
-      do_sample: true,
+      temperature: sampling.temperature,
+      do_sample: sampling.doSample,
       return_full_text: false,
       stopping_criteria: stoppingCriteriaList,
     });
@@ -190,13 +204,18 @@ export function startInferenceWorker() {
 
     switch (msg.type) {
       case 'init':
-        ensureModel().catch((e) => {
+        ensureModel(msg.device).catch((e) => {
           self.postMessage({ type: 'status', status: 'failed', error: String(e) });
         });
         break;
 
       case 'refine':
-        handleRefine(msg.id, msg.prompt, msg.maxTokens ?? DEFAULT_MAX_TOKENS).catch((e) => {
+        handleRefine(
+          msg.id,
+          msg.prompt,
+          msg.maxTokens ?? DEFAULT_MAX_TOKENS,
+          msg.sampling ?? DEFAULT_SAMPLING,
+        ).catch((e) => {
           self.postMessage({ type: 'refine-error', id: msg.id, error: String(e) });
         });
         break;

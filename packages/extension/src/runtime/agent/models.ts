@@ -19,7 +19,6 @@ import type {
   ThemeClustererOutput,
 } from '@coop/shared';
 import { validateSkillOutput } from '@coop/shared';
-import { resolveOnnxRuntimeWasmPaths } from '../onnx-assets';
 import { AGENT_SKILL_TIMEOUT_MS } from './config';
 import {
   AgentGemma4Bridge,
@@ -29,6 +28,7 @@ import {
   getGemma4ToolNameForSkill,
 } from './gemma4-bridge';
 import { inferPoleEntitiesFromText } from './runner-inference';
+import { AgentTransformersBridge } from './transformers-bridge';
 import { AgentWebLlmBridge } from './webllm-bridge';
 
 const TRANSFORMERS_MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
@@ -54,14 +54,7 @@ const GEMMA4_COLD_START_FALLBACK_SCHEMAS = new Set<SkillOutputSchemaRef>([
   'grant-action-planner-output',
 ]);
 
-type TextGenerationPipeline = (
-  messages: Array<{ role: string; content: string }>,
-  options: Record<string, unknown>,
-) => Promise<Array<{ generated_text: string | Array<{ content?: string }> }>>;
-
-let transformersPipelinePromise: Promise<TextGenerationPipeline> | null = null;
-let transformersPipelineReady = false;
-let transformersPipelineEpoch = 0;
+const transformersBridge = new AgentTransformersBridge();
 const webLlmBridge = new AgentWebLlmBridge();
 const gemma4Bridge = new AgentGemma4Bridge();
 
@@ -127,14 +120,11 @@ async function withTimeoutAndSignal<T>(
 }
 
 function warmTransformersPipeline() {
-  void ensureTransformersPipeline().catch(() => {
-    transformersPipelinePromise = null;
-    transformersPipelineReady = false;
-  });
+  void transformersBridge.load().catch(() => {});
 }
 
 export function isTransformersPipelineReady() {
-  return transformersPipelineReady;
+  return transformersBridge.ready;
 }
 
 export function getTransformersModelId() {
@@ -143,7 +133,7 @@ export function getTransformersModelId() {
 
 export async function initializeTransformersPipeline() {
   const start = Date.now();
-  await ensureTransformersPipeline();
+  await transformersBridge.load();
   return {
     model: TRANSFORMERS_MODEL_ID,
     durationMs: Date.now() - start,
@@ -175,8 +165,8 @@ export function getAgentModelDiagnostics() {
   const gemma4 = gemma4Bridge.status;
   return {
     transformers: {
-      ready: transformersPipelineReady,
-      initializing: Boolean(transformersPipelinePromise) && !transformersPipelineReady,
+      ready: transformersBridge.ready,
+      initializing: transformersBridge.initializing,
       model: TRANSFORMERS_MODEL_ID,
     },
     webllm: {
@@ -336,42 +326,6 @@ function parseValidatedOutput<T>(schemaRef: SkillOutputSchemaRef, raw: string) {
 
 function parseValidatedJson<T>(validate: (value: unknown) => T, raw: string) {
   return validate(JSON.parse(repairJson(extractJsonBlock(raw))));
-}
-
-async function ensureTransformersPipeline() {
-  if (transformersPipelinePromise) {
-    return transformersPipelinePromise;
-  }
-
-  const epoch = transformersPipelineEpoch;
-  transformersPipelinePromise = (async () => {
-    const { pipeline, env } = await import('@huggingface/transformers');
-    env.allowLocalModels = false;
-    env.useBrowserCache = true;
-    if (env.backends.onnx.wasm) {
-      env.backends.onnx.wasm.wasmPaths = resolveOnnxRuntimeWasmPaths();
-    }
-
-    // biome-ignore lint/suspicious/noExplicitAny: pipeline overloads produce an unrepresentable union
-    return (await (pipeline as any)('text-generation', TRANSFORMERS_MODEL_ID, {
-      dtype: 'q4',
-      device: 'wasm',
-    })) as TextGenerationPipeline;
-  })()
-    .then((loadedPipeline) => {
-      if (epoch === transformersPipelineEpoch) {
-        transformersPipelineReady = true;
-      }
-      return loadedPipeline;
-    })
-    .catch((error) => {
-      if (epoch === transformersPipelineEpoch) {
-        transformersPipelineReady = false;
-      }
-      throw error;
-    });
-
-  return transformersPipelinePromise;
 }
 
 export function buildHeuristicSkillOutput<T>(
@@ -555,8 +509,8 @@ export async function runTransformersTextCompletion(input: {
   signal?: AbortSignal;
 }) {
   const start = Date.now();
-  const pipeline = await withTimeoutAndSignal(
-    ensureTransformersPipeline(),
+  await withTimeoutAndSignal(
+    transformersBridge.load(),
     AGENT_SKILL_TIMEOUT_MS,
     'Transformers pipeline initialization',
     input.signal,
@@ -564,32 +518,32 @@ export async function runTransformersTextCompletion(input: {
   const promptWithRetry = input.retryContext
     ? `${input.prompt}\n\n${input.retryContext}`
     : input.prompt;
-  const result = await withTimeoutAndSignal(
-    pipeline([{ role: 'user', content: promptWithRetry }], {
-      max_new_tokens: input.maxTokens ?? 512,
-      temperature: 0.2,
-      do_sample: false,
-      return_full_text: false,
-    }),
-    AGENT_SKILL_TIMEOUT_MS,
-    'Transformers completion',
-    input.signal,
-  );
-  const output =
-    Array.isArray(result) && result[0]?.generated_text
-      ? typeof result[0].generated_text === 'string'
-        ? result[0].generated_text
-        : Array.isArray(result[0].generated_text)
-          ? (result[0].generated_text[result[0].generated_text.length - 1]?.content ?? '')
-          : ''
-      : '';
-
-  return {
-    provider: 'transformers' as const,
-    model: TRANSFORMERS_MODEL_ID,
-    output,
-    durationMs: Date.now() - start,
-  };
+  let settled = false;
+  const generation = transformersBridge
+    .generate(promptWithRetry, { maxTokens: input.maxTokens ?? 512 })
+    .finally(() => {
+      settled = true;
+    });
+  try {
+    const output = await withTimeoutAndSignal(
+      generation,
+      AGENT_SKILL_TIMEOUT_MS,
+      'Transformers completion',
+      input.signal,
+    );
+    return {
+      provider: 'transformers' as const,
+      model: TRANSFORMERS_MODEL_ID,
+      output,
+      durationMs: Date.now() - start,
+    };
+  } catch (error) {
+    // Nobody is waiting for this generation any more, so do not leave it running.
+    if (!settled) {
+      transformersBridge.teardown();
+    }
+    throw error;
+  }
 }
 
 async function runTransformers<T>(input: {
@@ -615,41 +569,12 @@ async function runTransformersStructured<T>(input: {
   retryContext?: string;
   signal?: AbortSignal;
 }) {
-  const start = Date.now();
-  const pipeline = await withTimeoutAndSignal(
-    ensureTransformersPipeline(),
-    AGENT_SKILL_TIMEOUT_MS,
-    'Transformers pipeline initialization',
-    input.signal,
-  );
-  const promptWithRetry = input.retryContext
-    ? `${input.prompt}\n\n${input.retryContext}`
-    : input.prompt;
-  const result = await withTimeoutAndSignal(
-    pipeline([{ role: 'user', content: promptWithRetry }], {
-      max_new_tokens: input.maxTokens ?? 512,
-      temperature: 0.2,
-      do_sample: false,
-      return_full_text: false,
-    }),
-    AGENT_SKILL_TIMEOUT_MS,
-    'Transformers completion',
-    input.signal,
-  );
-  const output =
-    Array.isArray(result) && result[0]?.generated_text
-      ? typeof result[0].generated_text === 'string'
-        ? result[0].generated_text
-        : Array.isArray(result[0].generated_text)
-          ? (result[0].generated_text[result[0].generated_text.length - 1]?.content ?? '')
-          : ''
-      : '';
-
+  const result = await runTransformersTextCompletion(input);
   return {
-    provider: 'transformers' as const,
-    model: TRANSFORMERS_MODEL_ID,
-    output: parseValidatedJson(input.validate, output),
-    durationMs: Date.now() - start,
+    provider: result.provider,
+    model: result.model,
+    output: parseValidatedJson(input.validate, result.output),
+    durationMs: result.durationMs,
   };
 }
 
@@ -767,7 +692,7 @@ export async function completeSkillOutput<T>(input: {
     TRANSFORMERS_COLD_START_FALLBACK_SCHEMAS.has(input.schemaRef)
   ) {
     throwIfAborted(input.signal);
-    if (!transformersPipelineReady) {
+    if (!transformersBridge.ready) {
       warmTransformersPipeline();
       return fallback();
     }
@@ -873,6 +798,9 @@ export async function completeSkillOutput<T>(input: {
         });
       } catch (firstError) {
         throwIfAborted(input.signal);
+        if (firstError instanceof Error && /timed out/i.test(firstError.message)) {
+          throw firstError;
+        }
         try {
           return await runTransformers<T>({
             prompt: `${input.system}\n\n${input.prompt}`,
@@ -962,6 +890,9 @@ export async function completeStructuredOutput<T>(input: {
           maxTokens: input.maxTokens,
         });
       } catch (firstError) {
+        if (firstError instanceof Error && /timed out/i.test(firstError.message)) {
+          throw firstError;
+        }
         try {
           return await runTransformersStructured<T>({
             prompt: `${input.system}\n\n${input.prompt}`,
@@ -1074,9 +1005,7 @@ async function runGemma4<T>(
 }
 
 export function teardownAgentModels() {
-  transformersPipelineEpoch += 1;
-  transformersPipelinePromise = null;
-  transformersPipelineReady = false;
+  transformersBridge.teardown();
   webLlmBridge.teardown();
   gemma4Bridge.teardown();
 }

@@ -584,7 +584,13 @@ async function launchExtensionProfile(userDataDir) {
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     headless: process.env.COOP_EXTENSION_E2E_HEADLESS === '1',
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: [
+      `--disable-extensions-except=${extensionDir}`,
+      `--load-extension=${extensionDir}`,
+      // The agent downloads a language model in the background. Whether it finishes mid-test depends
+      // on the runner's network, so keep the agent on its built-in fallback.
+      '--host-resolver-rules=MAP huggingface.co ~NOTFOUND, MAP *.huggingface.co ~NOTFOUND, MAP *.hf.co ~NOTFOUND',
+    ],
   });
 
   const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
