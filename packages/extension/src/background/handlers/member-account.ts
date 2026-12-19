@@ -11,6 +11,7 @@ import {
   markAccountPredicted,
   nowIso,
   predictMemberAccountAddress,
+  resolveMemberAccountMode,
   saveLocalMemberSignerBinding,
   sendTransactionViaMemberAccount,
   submitGreenGoodsWorkSubmission,
@@ -97,7 +98,10 @@ function resolveMemberAccountForLocalBinding(input: {
     : markAccountPredicted(
         baseAccount,
         input.localBinding.accountAddress as Address,
-        configuredOnchainMode,
+        resolveMemberAccountMode({
+          appMode: configuredOnchainMode,
+          onchainState: input.coop.onchainState,
+        }),
       );
 }
 
@@ -281,8 +285,12 @@ export async function handleProvisionMemberOnchainAccount(
       chainKey: coop.onchainState.chainKey,
     });
 
+  const accountMode = resolveMemberAccountMode({
+    appMode: configuredOnchainMode,
+    onchainState: coop.onchainState,
+  });
   const predictedAddress = await predictMemberAccountAddress({
-    mode: configuredOnchainMode,
+    mode: accountMode,
     authSession,
     coopId: coop.profile.id,
     memberId: authenticatedMember.id,
@@ -295,7 +303,7 @@ export async function handleProvisionMemberOnchainAccount(
       ownerPasskeyCredentialId: authSession.passkey.id,
     },
     predictedAddress,
-    configuredOnchainMode,
+    accountMode,
   );
 
   await saveLocalMemberSignerBinding(

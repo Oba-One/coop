@@ -10,6 +10,7 @@ import type {
   MemberAccountStatus,
   MemberAccountType,
   MemberOnchainAccount,
+  OnchainState,
 } from '../../contracts/schema';
 import { localMemberSignerBindingSchema } from '../../contracts/schema';
 import { createId, nowIso, toDeterministicAddress } from '../../utils';
@@ -68,11 +69,25 @@ export function markAccountDeploying(
   };
 }
 
+/**
+ * Which kind of member address a coop gets. Demo addresses belong only in coops without a live Safe:
+ * member addresses sync to every member, so a mock build that joined a live coop would otherwise put
+ * an address nobody controls into that coop's onchain roles.
+ */
+export function resolveMemberAccountMode(input: {
+  appMode: IntegrationMode;
+  onchainState: Pick<OnchainState, 'safeCapability'>;
+}): IntegrationMode {
+  return input.appMode === 'mock' && input.onchainState.safeCapability !== 'executed'
+    ? 'mock'
+    : 'live';
+}
+
 /** Record a predicted counterfactual address prior to deployment */
 export function markAccountPredicted(
   account: MemberOnchainAccount,
   accountAddress: `0x${string}`,
-  mode: IntegrationMode = 'live',
+  mode: IntegrationMode,
 ): MemberOnchainAccount {
   const now = nowIso();
   return {
