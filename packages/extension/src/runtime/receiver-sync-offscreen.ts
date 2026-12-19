@@ -11,7 +11,6 @@ import {
   markReceiverCaptureSyncFailed,
   patchReceiverSyncEnvelope,
 } from '@coop/shared';
-import { runAgentCycle } from './agent/runner';
 import type {
   ReceiverSyncConfigResponse,
   ReceiverSyncRuntimeStatus,
@@ -420,20 +419,12 @@ async function refreshBindings() {
   return refreshPromise;
 }
 
-chrome.runtime.onMessage.addListener(
-  (message: { type?: string; payload?: { force?: boolean; reason?: string } }) => {
-    if (message.type === 'run-agent-cycle-if-pending') {
-      void runAgentCycle({
-        force: Boolean(message.payload?.force),
-        reason: message.payload?.reason,
-      });
-    }
-    // Message-driven wake: background worker sends this when pairings change.
-    if (message.type === 'refresh-receiver-bindings') {
-      void refreshBindings();
-    }
-  },
-);
+chrome.runtime.onMessage.addListener((message: { type?: string }) => {
+  // Message-driven wake: background worker sends this when pairings change.
+  if (message.type === 'refresh-receiver-bindings') {
+    void refreshBindings();
+  }
+});
 
 void reportReceiverSyncRuntime({
   loadedAt: runtimeNow(),
