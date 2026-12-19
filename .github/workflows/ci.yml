@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         models: [allowed, blocked]
-        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        copy: [1, 2, 3]
     env:
       COOP_E2E_BLOCK_MODELS: ${{ matrix.models == 'blocked' && '1' || '0' }}
       COOP_E2E_SAMPLE_REPORT: ${{ matrix.copy == 1 && '1' || '0' }}

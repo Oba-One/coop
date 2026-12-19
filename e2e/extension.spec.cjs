@@ -247,6 +247,8 @@ async function sendRuntimeMessage(page, message) {
     );
   } catch (error) {
     if (/timed out/.test(String(error))) {
+      // Keep working under the test's own limit while the report is collected.
+      test.setTimeout(test.info().timeout + 90_000);
       await reportHang(profileDirs.get(page.context()), String(error));
     }
     throw error;

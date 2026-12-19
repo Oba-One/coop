@@ -82,13 +82,17 @@ async function probeStorage() {
     );
     if (!database) continue;
     const slow = [];
+    const sizes = {};
     await Promise.all(
       [...database.objectStoreNames].map(async (store) => {
         const outcome = await timed(
           () =>
             new Promise((resolve, reject) => {
               const request = database.transaction(store).objectStore(store).count();
-              request.onsuccess = resolve;
+              request.onsuccess = () => {
+                if (request.result > 0) sizes[store] = request.result;
+                resolve();
+              };
               request.onerror = () => reject(request.error);
             }),
         );
@@ -96,6 +100,7 @@ async function probeStorage() {
       }),
     );
     report[`tables of ${name}`] = slow.length ? slow.join('; ') : 'all readable';
+    report[`rows in ${name}`] = sizes;
     database.close();
   }
   report.downloads = performance
@@ -106,6 +111,58 @@ async function probeStorage() {
         `${entry.name.slice(0, 110)} ${entry.responseEnd ? `done ${Math.round(entry.duration)}ms` : 'running'}`,
     );
   return report;
+}
+
+/** Records what a thread spends its time on and lists the busiest functions. */
+async function profile(session, milliseconds) {
+  await session.send('Profiler.enable');
+  await session.send('Profiler.start');
+  await new Promise((resolve) => setTimeout(resolve, milliseconds));
+  const stopped = await session.send('Profiler.stop', {}, 15_000);
+  const nodes = stopped?.profile?.nodes;
+  if (!nodes) return '  profile: none';
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const parents = new Map();
+  for (const node of nodes) for (const child of node.children ?? []) parents.set(child, node.id);
+  const hits = new Map();
+  for (const id of stopped.profile.samples ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);
+  const total = stopped.profile.samples?.length || 1;
+  const name = (node) =>
+    `${node.callFrame.functionName || '(anon)'}@${node.callFrame.url.split('/').pop()}:${node.callFrame.lineNumber + 1}:${node.callFrame.columnNumber + 1}`;
+  const self = new Map();
+  const inclusive = new Map();
+  for (const [id, count] of hits) {
+    const seen = new Set();
+    for (let at = id; at !== undefined; at = parents.get(at)) {
+      const label = name(byId.get(at));
+      if (at === id) self.set(label, (self.get(label) ?? 0) + count);
+      if (!seen.has(label)) inclusive.set(label, (inclusive.get(label) ?? 0) + count);
+      seen.add(label);
+    }
+  }
+  const top = (map, size) =>
+    [...map]
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, size)
+      .map(([label, count]) => `${Math.round((100 * count) / total)}% ${label}`)
+      .join(' | ');
+  return `  busiest itself: ${top(self, 10)}\n  busiest with callees: ${top(inclusive, 25)}`;
+}
+
+/** Counts messages this context receives, by type, for a few seconds. */
+function countMessages() {
+  return new Promise((resolve) => {
+    const counts = {};
+    const listener = (message) => {
+      const type = message?.type ?? 'unknown';
+      counts[type] = (counts[type] ?? 0) + 1;
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    setTimeout(() => {
+      chrome.runtime.onMessage.removeListener(listener);
+      resolve(counts);
+    }, 3000);
+  });
 }
 
 async function describeTarget(target) {
@@ -124,6 +181,15 @@ async function describeTarget(target) {
   });
   if (alive) {
     lines.push(`  thread: answers in ${Date.now() - startedAt}ms`);
+    if (/background\.js|sidepanel|offscreen/.test(target.url)) {
+      const counted = session.send(
+        'Runtime.evaluate',
+        { expression: `(${countMessages})()`, awaitPromise: true, returnByValue: true },
+        8000,
+      );
+      lines.push(await profile(session, 3000));
+      lines.push(`  messages received in 3s: ${JSON.stringify((await counted)?.result?.value)}`);
+    }
     const probe = await session.send(
       'Runtime.evaluate',
       { expression: `(${probeStorage})()`, awaitPromise: true, returnByValue: true },
