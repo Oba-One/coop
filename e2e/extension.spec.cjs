@@ -5,6 +5,9 @@ const { ensureExtensionBuilt, extensionDir } = require('./helpers/extension-buil
 const { createMockMemberIdentity } = require('./helpers/mock-auth.cjs');
 
 const closeTimeoutMs = 5000;
+// Well under the test timeout, so a step that hangs is named instead of ending as "test timeout".
+const navigationTimeoutMs = 30_000;
+const runtimeMessageTimeoutMs = 60_000;
 const popupSnapshotKey = 'coop:popup-snapshot';
 const appBaseUrl =
   process.env.COOP_PLAYWRIGHT_BASE_URL ||
@@ -37,7 +40,7 @@ async function gotoWithRetry(page, url, attempts = 5) {
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: navigationTimeoutMs });
       return;
     } catch (error) {
       lastError = error;
@@ -222,9 +225,7 @@ async function findDraftTitleInputByTitle(page, title, timeoutMs = 15000) {
 }
 
 async function getDashboard(page) {
-  const response = await page.evaluate(async () =>
-    chrome.runtime.sendMessage({ type: 'get-dashboard' }),
-  );
+  const response = await sendRuntimeMessage(page, { type: 'get-dashboard' });
   return response?.ok ? response.data : null;
 }
 
@@ -236,7 +237,11 @@ async function getPopupSnapshot(page) {
 }
 
 async function sendRuntimeMessage(page, message) {
-  return page.evaluate(async (payload) => chrome.runtime.sendMessage(payload), message);
+  return withTimeout(
+    page.evaluate(async (payload) => chrome.runtime.sendMessage(payload), message),
+    runtimeMessageTimeoutMs,
+    `runtime message "${message.type}"`,
+  );
 }
 
 async function setAgentSkillAutoRun(page, skillId, enabled) {
@@ -508,9 +513,7 @@ async function triggerCapture(page, type = 'manual-capture') {
 }
 
 async function getAgentDashboard(page) {
-  const response = await page.evaluate(async () =>
-    chrome.runtime.sendMessage({ type: 'get-agent-dashboard' }),
-  );
+  const response = await sendRuntimeMessage(page, { type: 'get-agent-dashboard' });
   return response?.ok ? response.data : null;
 }
 
