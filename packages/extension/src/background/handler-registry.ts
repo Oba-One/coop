@@ -59,7 +59,7 @@ import { listReceiverPairings, selectActiveReceiverPairingsForSync } from '@coop
 import { filterVisibleReceiverPairings } from '../runtime/receiver';
 import { consumePendingSidepanelIntent, setPendingSidepanelIntent } from './context';
 import { persistCoopRoomHandoff } from './coop-room-handoff';
-import { applySyncReport, getDashboard, refreshBadge } from './dashboard';
+import { getDashboard, refreshBadge, refreshIfSyncStatusChanged } from './dashboard';
 import {
   handleApproveAction,
   handleExecuteAction,
@@ -586,19 +586,18 @@ export const handlerRegistry: HandlerRecord = {
   },
 
   'report-sync-health': async (message) => {
-    await applySyncReport(() =>
-      setRuntimeHealth({
-        syncError: message.payload.syncError,
-        lastSyncError: message.payload.note,
-      }),
-    );
+    await setRuntimeHealth({
+      syncError: message.payload.syncError,
+      lastSyncError: message.payload.note,
+    });
+    await refreshIfSyncStatusChanged();
     return { ok: true };
   },
 
   'report-coop-sync-runtime': async (message) =>
     ({
       ok: true,
-      data: await applySyncReport(() => reportCoopSyncRuntime(message.payload)),
+      data: await reportCoopSyncRuntime(message.payload),
     }) satisfies RuntimeActionResponse<CoopSyncRuntimeStatus>,
 
   'report-receiver-sync-runtime': async (message) =>

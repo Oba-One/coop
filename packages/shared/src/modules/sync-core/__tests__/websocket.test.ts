@@ -5,6 +5,7 @@ import { connectWebsocketSync } from '../websocket';
 /** A server connection that opens, then closes after `openForMs`. Never closes when undefined. */
 class FakeSocket {
   static openForMs: number | undefined;
+  static refuse = false;
   static opened: FakeSocket[] = [];
   readonly OPEN = 1;
   readyState = 0;
@@ -15,6 +16,10 @@ class FakeSocket {
   constructor() {
     FakeSocket.opened.push(this);
     setTimeout(() => {
+      if (FakeSocket.refuse) {
+        this.drop();
+        return;
+      }
       this.readyState = 1;
       this.onopen?.();
       if (FakeSocket.openForMs !== undefined) {
@@ -42,6 +47,7 @@ describe('connectWebsocketSync', () => {
     vi.useFakeTimers();
     vi.stubGlobal('WebSocket', FakeSocket);
     FakeSocket.opened = [];
+    FakeSocket.refuse = false;
   });
 
   afterEach(() => {
@@ -86,5 +92,19 @@ describe('connectWebsocketSync', () => {
     await vi.advanceTimersByTimeAsync(200);
 
     expect(FakeSocket.opened.length).toBe(beforeDrop + 1);
+  });
+
+  it('recovers quickly from an outage that follows one short connection', async () => {
+    FakeSocket.openForMs = 500;
+    provider = connectWebsocketSync('ws://sync.test/yws', 'room', new Y.Doc());
+    await vi.advanceTimersByTimeAsync(510);
+    FakeSocket.refuse = true;
+    await vi.advanceTimersByTimeAsync(120_000);
+    const duringOutage = FakeSocket.opened.length;
+
+    FakeSocket.refuse = false;
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(FakeSocket.opened.length).toBeGreaterThan(duringOutage);
   });
 });

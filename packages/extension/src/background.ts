@@ -55,7 +55,6 @@ import {
   getLocalSetting,
   getReceiverSyncRuntime,
   hydrateUiPreferences,
-  reportCoopSyncRuntime,
   reportReceiverSyncRuntime,
   saveResolvedUiPreferences,
   saveState,
@@ -89,7 +88,7 @@ import {
 } from './background/runtime-capture-dispatch';
 
 // ---- Dashboard ----
-import { applySyncReport, getDashboard, refreshBadge } from './background/dashboard';
+import { getDashboard, refreshBadge } from './background/dashboard';
 import {
   getPopupSidepanelState,
   registerSidepanelLifecycleListeners,
@@ -667,21 +666,6 @@ export function startBackground() {
           );
           return;
         }
-        case 'report-sync-health':
-          await applySyncReport(() =>
-            setRuntimeHealth({
-              syncError: message.payload.syncError,
-              lastSyncError: message.payload.note,
-            }),
-          );
-          sendResponse({ ok: true } satisfies RuntimeActionResponse);
-          return;
-        case 'report-coop-sync-runtime':
-          sendResponse({
-            ok: true,
-            data: await applySyncReport(() => reportCoopSyncRuntime(message.payload)),
-          } satisfies RuntimeActionResponse<CoopSyncRuntimeStatus>);
-          return;
         case 'report-receiver-sync-runtime':
           sendResponse({
             ok: true,
