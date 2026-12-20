@@ -632,6 +632,64 @@ describe('coop handlers', () => {
     });
   });
 
+  it('reports a failure to save the account instead of hiding it', async () => {
+    vi.mocked(updateCoop).mockRejectedValueOnce(new Error('storage is full'));
+
+    await expect(
+      handleCreateCoop({
+        type: 'create-coop',
+        payload: {
+          coopName: 'Account Prediction Coop',
+          purpose: 'Test that creator account prediction runs.',
+          creatorDisplayName: 'Mina',
+          captureMode: 'manual',
+          seedContribution: 'Testing the member account prediction flow.',
+          creator: {
+            id: 'member-creator-1',
+            displayName: 'Mina',
+            role: 'creator',
+            authMode: 'passkey',
+            address: '0x1111111111111111111111111111111111111111',
+            joinedAt: '2026-03-01T00:00:00.000Z',
+            identityWarning: '',
+            passkeyCredentialId: 'credential-1',
+          },
+          setupInsights: {
+            summary: 'A coop for testing account prediction.',
+            crossCuttingPainPoints: ['Knowledge fragmentation'],
+            crossCuttingOpportunities: ['Shared artifacts'],
+            lenses: [
+              {
+                lens: 'capital-formation',
+                currentState: 'No shared funding leads.',
+                painPoints: 'Leads get lost.',
+                improvements: 'Capture into coop feed.',
+              },
+              {
+                lens: 'impact-reporting',
+                currentState: 'Metrics gathered manually.',
+                painPoints: 'Evidence arrives late.',
+                improvements: 'Collect evidence steadily.',
+              },
+              {
+                lens: 'governance-coordination',
+                currentState: 'Decisions spread across tools.',
+                painPoints: 'Follow-up items slip.',
+                improvements: 'Shared review queue.',
+              },
+              {
+                lens: 'knowledge-garden-resources',
+                currentState: 'Resources in individual tabs.',
+                painPoints: 'Repeated research.',
+                improvements: 'Shared references.',
+              },
+            ],
+          },
+        },
+      }),
+    ).rejects.toThrow('storage is full');
+  });
+
   it('rejects coop join when no passkey session exists', async () => {
     vi.mocked(shared.getAuthSession).mockResolvedValueOnce(null);
 

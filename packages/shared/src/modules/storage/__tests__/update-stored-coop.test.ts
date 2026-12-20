@@ -67,7 +67,7 @@ describe('updateStoredCoop', () => {
     expect(await read()).toEqual(before);
   });
 
-  it('never writes sync room secrets into the stored coop', async () => {
+  it('ignores changes to the sync room, so it cannot store a secret', async () => {
     const { db, coop, read } = await setup();
 
     await updateStoredCoop(db, coop.profile.id, (current) => ({

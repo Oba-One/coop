@@ -90,7 +90,7 @@ export async function saveCoopState(db: CoopDexie, state: CoopSharedState) {
 /**
  * Changes a stored coop in one transaction, so a save that happens at the same time is not lost.
  * Returns undefined when the coop is not stored. `apply` runs inside the transaction, so it must not
- * wait for anything, and it cannot change the sync room, whose secrets are kept separately.
+ * wait for anything. The sync room stays exactly as stored, because its secrets are kept separately.
  */
 export async function updateStoredCoop(
   db: CoopDexie,

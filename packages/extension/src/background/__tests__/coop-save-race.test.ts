@@ -27,7 +27,9 @@ vi.hoisted(() => {
 vi.mock('../dashboard', () => ({ refreshBadge: vi.fn(async () => undefined) }));
 vi.mock('../handlers/agent', () => agentMocks);
 
-const { db, getCoops, saveState, updateCoopGreenGoodsState } = await import('../context');
+const { db, getCoops, saveState, updateCoop, updateCoopGreenGoodsState } = await import(
+  '../context'
+);
 const { handleCreateCoop } = await import('../handlers/coop');
 
 function garden(patch: Partial<GreenGoodsGardenState>) {
@@ -73,6 +75,19 @@ describe('saving a coop while something else changes it', () => {
       lastProfileSyncAt: '2026-03-22T00:00:00.000Z',
       lastDomainSyncAt: '2026-03-22T00:00:01.000Z',
     });
+  });
+
+  it('asks the sync runtime to pick up an update', async () => {
+    const coop = makeCoopState();
+    await saveState(coop);
+    const sendMessage = vi.spyOn(chrome.runtime, 'sendMessage');
+
+    await updateCoop(coop.profile.id, (current) => current);
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'refresh-coop-sync-bindings' }),
+    );
+    sendMessage.mockRestore();
   });
 
   it('keeps a garden the agent links while the coop is still being created', async () => {
