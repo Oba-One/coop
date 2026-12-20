@@ -12,7 +12,11 @@ import type {
   MemberOnchainAccount,
   OnchainState,
 } from '../../contracts/schema';
-import { localMemberSignerBindingSchema } from '../../contracts/schema';
+import {
+  coopChainKeySchema,
+  localMemberSignerBindingSchema,
+  memberAccountTypeSchema,
+} from '../../contracts/schema';
 import { createId, nowIso, toDeterministicAddress } from '../../utils';
 import { restorePasskeyAccount } from '../auth/auth';
 import {
@@ -286,6 +290,60 @@ export function createLocalMemberSignerBinding(input: {
   });
 }
 
+type DemoMemberAddressInput = {
+  coopId: string;
+  memberId: string;
+  chainKey: CoopChainKey;
+  accountType: MemberAccountType;
+};
+
+function deriveDemoMemberAddress(input: DemoMemberAddressInput) {
+  return toDeterministicAddress(
+    `mock-member-account:${input.accountType}:${input.coopId}:${input.memberId}:${input.chainKey}`,
+  );
+}
+
+/**
+ * Whether an address is one that mock mode made up for this member. It recomputes the address, so
+ * the answer is the same in every build, including a live build viewing a demo coop.
+ */
+export function isDemoMemberAddress(input: {
+  address: string | undefined;
+  coopId: string;
+  memberId: string;
+}): boolean {
+  const address = input.address?.toLowerCase();
+  if (!address) {
+    return false;
+  }
+  return coopChainKeySchema.options.some((chainKey) =>
+    memberAccountTypeSchema.options.some(
+      (accountType) =>
+        deriveDemoMemberAddress({
+          coopId: input.coopId,
+          memberId: input.memberId,
+          chainKey,
+          accountType,
+        }).toLowerCase() === address,
+    ),
+  );
+}
+
+/** Shown with every made-up address, because nobody holds the keys to it. */
+export const DEMO_ADDRESS_WARNING = '(demo address, do not send funds)';
+
+/** A member's address as text for people, with a warning when it is a made-up one. */
+export function describeMemberAddress(input: {
+  address: string;
+  coopId: string;
+  memberId: string | undefined;
+}): string {
+  const { address, coopId, memberId } = input;
+  return memberId && isDemoMemberAddress({ address, coopId, memberId })
+    ? `${address} ${DEMO_ADDRESS_WARNING}`
+    : address;
+}
+
 /** Predict the counterfactual account address for a member's smart account. */
 export async function predictMemberAccountAddress(input: {
   mode: IntegrationMode;
@@ -299,9 +357,7 @@ export async function predictMemberAccountAddress(input: {
 
   // Computing the real address calls the chain's public RPC, which mock mode must not depend on.
   if (input.mode === 'mock') {
-    return toDeterministicAddress(
-      `mock-member-account:${accountType}:${input.coopId}:${input.memberId}:${input.chainKey}`,
-    );
+    return deriveDemoMemberAddress({ ...input, accountType });
   }
 
   const owner = restorePasskeyAccount(input.authSession);

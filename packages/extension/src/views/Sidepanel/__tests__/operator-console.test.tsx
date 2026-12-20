@@ -4,6 +4,7 @@ import type {
   ActionPolicy,
   AgentObservation,
   AgentPlan,
+  AuthSession,
   ExecutionPermit,
   PermitLogEntry,
   SessionCapability,
@@ -11,6 +12,7 @@ import type {
   SkillManifest,
   SkillRun,
 } from '@coop/shared';
+import { predictMemberAccountAddress } from '@coop/shared';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
@@ -295,6 +297,66 @@ describe('operator console', () => {
     expect(screen.getAllByText(/added gardener 0x2222/i).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: /queue gardener sync/i }));
     expect(onQueueGreenGoodsMemberSync).toHaveBeenCalledWith('coop-1');
+  });
+
+  it('warns about demo member addresses in garden requests', async () => {
+    const user = userEvent.setup();
+    const address = await predictMemberAccountAddress({
+      mode: 'mock',
+      authSession: {} as AuthSession,
+      coopId: 'coop-1',
+      memberId: 'member-1',
+      chainKey: 'sepolia',
+    });
+
+    render(
+      <OperatorConsole
+        {...baseProps}
+        greenGoodsContext={{
+          coopId: 'coop-1',
+          coopName: 'Coop Town',
+          enabled: true,
+          gardenAddress: '0x1111111111111111111111111111111111111111',
+          memberBindings: [
+            {
+              memberId: 'member-1',
+              memberDisplayName: 'Ari',
+              actorAddress: address,
+              syncedActorAddress: address,
+              desiredRoles: ['gardener'],
+              currentRoles: [],
+              status: 'pending-sync',
+            },
+            {
+              memberId: 'member-2',
+              memberDisplayName: 'Mina',
+              actorAddress: '0x2222222222222222222222222222222222222222',
+              desiredRoles: ['gardener'],
+              currentRoles: [],
+              status: 'pending-sync',
+            },
+          ],
+        }}
+        actionQueue={[
+          {
+            id: 'bundle-1',
+            actionClass: 'green-goods-add-gardener',
+            status: 'approved',
+            coopId: 'coop-1',
+            payload: { coopId: 'coop-1', memberId: 'member-1', gardenerAddress: address },
+            createdAt: '2026-03-20T00:05:00.000Z',
+          } as unknown as ActionBundle,
+        ]}
+      />,
+    );
+    await expandSection(user, 'Garden Requests');
+
+    // Actor, last synced actor and queued gardener. The other member's real address has no warning.
+    const warnings = screen.getAllByText(/demo address, do not send funds/i);
+    expect(warnings).toHaveLength(3);
+    for (const warning of warnings) {
+      expect(warning).toHaveTextContent(address);
+    }
   });
 
   it('queues a Hypercert mint package from the garden requests panel', async () => {

@@ -1,3 +1,4 @@
+import { type AuthSession, predictMemberAccountAddress } from '@coop/shared';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,12 +14,14 @@ describe('GreenGoods action cards', () => {
       <GreenGoodsAccessSummary
         activeCoop={
           {
+            profile: { id: 'coop-1' },
             greenGoods: {
               gardenAddress: '0xgarden',
               lastWorkSubmissionAt: '2026-03-28T00:00:00.000Z',
             },
           } as never
         }
+        memberId="member-1"
         memberAccount={
           {
             status: 'active',
@@ -51,6 +54,55 @@ describe('GreenGoods action cards', () => {
     expect(screen.getByText('Add gardener')).toBeInTheDocument();
     expect(screen.getAllByText('0xmember')).toHaveLength(2);
     expect(screen.getByText('Synced to the garden.')).toBeInTheDocument();
+    expect(screen.queryByText(/demo address/i)).toBeNull();
+  });
+
+  it('keeps warning about a demo address after the account is marked active', async () => {
+    const accountAddress = await predictMemberAccountAddress({
+      mode: 'mock',
+      authSession: {} as AuthSession,
+      coopId: 'coop-1',
+      memberId: 'member-1',
+      chainKey: 'sepolia',
+    });
+
+    const props = {
+      activeCoop: { profile: { id: 'coop-1' }, greenGoods: { gardenAddress: '0xgarden' } } as never,
+      memberId: 'member-1',
+      memberGardenerBundles: [
+        {
+          id: 'bundle-1',
+          status: 'queued',
+          actionClass: 'green-goods-add-gardener',
+          payload: { gardenerAddress: accountAddress },
+          createdAt: '2026-03-28T01:30:00.000Z',
+        } as never,
+      ],
+    };
+    const warnings = () =>
+      screen.getAllByText(`${accountAddress} (demo address, do not send funds)`);
+
+    const { rerender } = render(
+      <GreenGoodsAccessSummary
+        {...props}
+        memberAccount={
+          { status: 'active', accountType: 'kernel', accountAddress, statusNote: 'Ready' } as never
+        }
+        memberBinding={undefined}
+      />,
+    );
+    expect(warnings()).toHaveLength(2);
+
+    // Without an account record the card falls back to the garden binding.
+    rerender(
+      <GreenGoodsAccessSummary
+        {...props}
+        memberAccount={undefined}
+        memberBinding={{ status: 'pending-sync', actorAddress: accountAddress }}
+      />,
+    );
+    expect(warnings()).toHaveLength(2);
+    expect(screen.queryByText(accountAddress)).toBeNull();
   });
 
   it('submits work with parsed numeric and CID values', async () => {

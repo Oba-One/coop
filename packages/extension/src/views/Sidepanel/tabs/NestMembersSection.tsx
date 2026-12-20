@@ -1,8 +1,9 @@
 import {
   type CoopSharedState,
+  DEMO_ADDRESS_WARNING,
   formatCoopSpaceTypeLabel,
   getCoopChainLabel,
-  resolveMemberAccountMode,
+  isDemoMemberAddress,
 } from '@coop/shared';
 import type { DashboardResponse } from '../../../runtime/messages';
 import { Tooltip } from '../../shared/Tooltip';
@@ -44,11 +45,6 @@ export function NestMembersSection({
         (member) => member.address === orchestration.authSession?.primaryAddress,
       )?.id
     : undefined;
-  const hasDemoMemberAddresses =
-    resolveMemberAccountMode({
-      appMode: runtimeConfig?.onchainMode ?? 'live',
-      onchainState: activeCoop.onchainState,
-    }) === 'mock';
 
   return (
     <>
@@ -71,17 +67,25 @@ export function NestMembersSection({
               <div>
                 <strong>Shared nest</strong>
                 <p className="helper-text">
-                  <a
-                    href={getAddressExplorerUrl(
-                      activeCoop.onchainState.safeAddress,
-                      activeCoop.onchainState.chainKey,
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="source-link"
-                  >
-                    {truncateAddress(activeCoop.onchainState.safeAddress)}
-                  </a>
+                  {/* Only a deployed Safe has a real address. Any other state uses a made-up one. */}
+                  {activeCoop.onchainState.safeCapability === 'executed' ? (
+                    <a
+                      href={getAddressExplorerUrl(
+                        activeCoop.onchainState.safeAddress,
+                        activeCoop.onchainState.chainKey,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="source-link"
+                    >
+                      {truncateAddress(activeCoop.onchainState.safeAddress)}
+                    </a>
+                  ) : (
+                    <>
+                      {truncateAddress(activeCoop.onchainState.safeAddress)} (no live Safe yet, do
+                      not send funds)
+                    </>
+                  )}
                   <br />
                   {getCoopChainLabel(activeCoop.onchainState.chainKey)} ·{' '}
                   {activeCoop.onchainState.statusNote}
@@ -102,10 +106,13 @@ export function NestMembersSection({
                     {advancedControls && memberAccount?.accountAddress ? (
                       <>
                         {' · '}
-                        {hasDemoMemberAddresses ? (
+                        {isDemoMemberAddress({
+                          address: memberAccount.accountAddress,
+                          coopId: activeCoop.profile.id,
+                          memberId: member.id,
+                        }) ? (
                           <>
-                            {truncateAddress(memberAccount.accountAddress)} (demo address, do not
-                            send funds)
+                            {truncateAddress(memberAccount.accountAddress)} {DEMO_ADDRESS_WARNING}
                           </>
                         ) : (
                           <a

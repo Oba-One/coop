@@ -3,6 +3,7 @@ import {
   addGreenGoodsGardener,
   applyGreenGoodsGardenerActionSuccess,
   applyGreenGoodsMemberBindingError,
+  describeMemberAddress,
   removeGreenGoodsGardener,
   resolveScopedActionPayload,
 } from '@coop/shared';
@@ -59,7 +60,7 @@ export function buildGreenGoodsMembershipExecutors(
         await logPrivilegedAction({
           actionType: 'green-goods-transaction',
           status: 'succeeded',
-          detail: `Added gardener ${scopedPayload.normalizedPayload.gardenerAddress as string} to ${scopedPayload.normalizedPayload.gardenAddress as string}.`,
+          detail: `Added gardener ${describeMemberAddress({ address: scopedPayload.normalizedPayload.gardenerAddress as string, coopId: bundle.coopId, memberId: scopedPayload.normalizedPayload.memberId as string })} to ${scopedPayload.normalizedPayload.gardenAddress as string}.`,
           coop: updated,
           memberId: trustedNodeContext.member.id,
           memberDisplayName: trustedNodeContext.member.displayName,
@@ -136,7 +137,7 @@ export function buildGreenGoodsMembershipExecutors(
         await logPrivilegedAction({
           actionType: 'green-goods-transaction',
           status: 'succeeded',
-          detail: `Removed gardener ${scopedPayload.normalizedPayload.gardenerAddress as string} from ${scopedPayload.normalizedPayload.gardenAddress as string}.`,
+          detail: `Removed gardener ${describeMemberAddress({ address: scopedPayload.normalizedPayload.gardenerAddress as string, coopId: bundle.coopId, memberId: scopedPayload.normalizedPayload.memberId as string })} from ${scopedPayload.normalizedPayload.gardenAddress as string}.`,
           coop: updated,
           memberId: trustedNodeContext.member.id,
           memberDisplayName: trustedNodeContext.member.displayName,

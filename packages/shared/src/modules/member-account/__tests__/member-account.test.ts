@@ -9,6 +9,7 @@ import {
   formatMemberAccountStatus,
   formatMemberAccountType,
   getActiveMemberAccounts,
+  isDemoMemberAddress,
   isMemberAccountPending,
   isMemberAccountReady,
   markAccountActive,
@@ -546,6 +547,41 @@ describe('createLocalMemberSignerBinding', () => {
     expect(binding.accountAddress).toBe(DEPLOYED_ADDRESS);
     expect(binding.passkeyCredentialId).toBe('cred-abc');
     expect(binding.lastUsedAt).toBe(binding.createdAt);
+  });
+});
+
+describe('isDemoMemberAddress', () => {
+  it.each(['kernel', 'safe', 'smart-account'] as const)(
+    'recognises a %s address made up in mock mode, in any letter case',
+    async (accountType) => {
+      const member = { coopId: 'coop-1', memberId: 'member-1' };
+      const address = await predictMemberAccountAddress({
+        ...member,
+        accountType,
+        mode: 'mock',
+        authSession: {} as AuthSession,
+        chainKey: 'arbitrum',
+      });
+
+      expect(isDemoMemberAddress({ ...member, address })).toBe(true);
+      expect(isDemoMemberAddress({ ...member, address: address.toLowerCase() })).toBe(true);
+    },
+  );
+
+  it('does not flag real addresses, other members, or a missing address', async () => {
+    const address = await predictMemberAccountAddress({
+      mode: 'mock',
+      authSession: {} as AuthSession,
+      coopId: 'coop-1',
+      memberId: 'member-1',
+      chainKey: 'sepolia',
+    });
+
+    expect(isDemoMemberAddress({ address, coopId: 'coop-1', memberId: 'member-2' })).toBe(false);
+    expect(isDemoMemberAddress({ address, coopId: 'coop-2', memberId: 'member-1' })).toBe(false);
+    expect(
+      isDemoMemberAddress({ address: undefined, coopId: 'coop-1', memberId: 'member-1' }),
+    ).toBe(false);
   });
 });
 
