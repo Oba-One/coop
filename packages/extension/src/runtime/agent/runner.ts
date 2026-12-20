@@ -1,5 +1,7 @@
 import type { CoopSharedState } from '@coop/shared';
 import {
+  createAgentPlan,
+  failAgentPlan,
   getAuthSession,
   getSkillRun,
   listAgentObservationsByStatus,
@@ -7,6 +9,7 @@ import {
   nowIso,
   pruneExpiredMemories,
   saveAgentObservation,
+  saveAgentPlan,
   updateAgentObservation,
 } from '@coop/shared';
 import { notifyAgentEvent, notifyDashboardUpdated } from '../messages';
@@ -104,7 +107,10 @@ async function reportAgentRuntimeDiagnostics(patch: Record<string, unknown>) {
   }
 }
 
-export async function runAgentCycle(options: { force?: boolean; reason?: string } = {}) {
+type AgentCycleOptions = { force?: boolean; reason?: string };
+
+/** Claims the next cycle and loads its work. Returns null when one is running or nothing waits. */
+async function startAgentCycle(options: AgentCycleOptions) {
   const cycleState = await getCycleState();
   if (cycleState.running) {
     const stale =
@@ -116,15 +122,7 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
       );
       await setCycleState({ running: false });
     } else {
-      return {
-        processedObservationIds: [],
-        createdPlanIds: [],
-        createdDraftIds: [],
-        completedSkillRunIds: [],
-        autoExecutedActionCount: 0,
-        errors: [],
-        skillRunMetrics: [],
-      } satisfies AgentCycleResult;
+      return null;
     }
   }
 
@@ -138,15 +136,7 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
       lastReason: options.reason ?? 'scheduled',
       pendingObservationCount: pendingObservations.length,
     });
-    return {
-      processedObservationIds: [],
-      createdPlanIds: [],
-      createdDraftIds: [],
-      completedSkillRunIds: [],
-      autoExecutedActionCount: 0,
-      errors: [],
-      skillRunMetrics: [],
-    } satisfies AgentCycleResult;
+    return null;
   }
 
   const cycleStart = Date.now();
@@ -160,6 +150,36 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
     lastRequestAt: request?.requestedAt,
     lastError: undefined,
   });
+  return { cycleState, request, pendingObservations, cycleStart, traceId, cycleStartedAt };
+}
+
+/** True while a cycle is being claimed, before its running state is saved. */
+let claimingCycle = false;
+
+export async function runAgentCycle(options: AgentCycleOptions = {}): Promise<AgentCycleResult> {
+  const idleResult: AgentCycleResult = {
+    processedObservationIds: [],
+    createdPlanIds: [],
+    createdDraftIds: [],
+    completedSkillRunIds: [],
+    autoExecutedActionCount: 0,
+    errors: [],
+    skillRunMetrics: [],
+  };
+  // Checking and saving the running state takes several reads. Without this, two requests that
+  // arrive together both see an idle agent and process the same observations.
+  if (claimingCycle) {
+    return idleResult;
+  }
+  claimingCycle = true;
+  const started = await startAgentCycle(options).finally(() => {
+    claimingCycle = false;
+  });
+  if (!started) {
+    return idleResult;
+  }
+  const { cycleState, request, pendingObservations, cycleStart, traceId, cycleStartedAt } = started;
+
   void reportAgentRuntimeDiagnostics({
     running: true,
     lastStartedAt: cycleStartedAt,
@@ -176,16 +196,7 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
     emittedAt: nowIso(),
   });
 
-  const result: AgentCycleResult = {
-    processedObservationIds: [],
-    createdPlanIds: [],
-    createdDraftIds: [],
-    completedSkillRunIds: [],
-    autoExecutedActionCount: 0,
-    errors: [],
-    traceId,
-    skillRunMetrics: [],
-  };
+  const result: AgentCycleResult = { ...idleResult, traceId };
   let authorizedCoopIds = new Set<string>();
   let authorizedCoops: CoopSharedState[] = [];
 
@@ -269,9 +280,30 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
         continue;
       }
 
-      const observationResult = await runObservationPlan(scopedObservation, {
-        availableCoops: scopedCoops,
-      });
+      let observationResult: AgentCycleResult;
+      try {
+        observationResult = await runObservationPlan(scopedObservation, {
+          availableCoops: scopedCoops,
+        });
+      } catch (error) {
+        // One failure must not hold up the rest. The failed plan counts towards stall detection.
+        const message = error instanceof Error ? error.message : 'Agent plan failed.';
+        result.errors.push(message);
+        await saveAgentPlan(
+          db,
+          failAgentPlan(
+            createAgentPlan({
+              observationId: observation.id,
+              provider: 'heuristic',
+              confidence: 0,
+              goal: observation.title,
+              rationale: observation.summary,
+            }),
+            message,
+          ),
+        );
+        continue;
+      }
       result.processedObservationIds.push(...observationResult.processedObservationIds);
       result.createdPlanIds.push(...observationResult.createdPlanIds);
       result.createdDraftIds.push(...observationResult.createdDraftIds);
@@ -325,7 +357,10 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
       lastDurationMs: result.totalDurationMs ?? 0,
       pendingObservationCount: remainingPending.length,
     });
-    if (request) {
+    // A newer request may have arrived while this cycle ran. Leave it for the next one.
+    const latestRequest = await getCycleRequest();
+    const hasNewerRequest = Boolean(latestRequest && latestRequest.id !== request?.id);
+    if (latestRequest && !hasNewerRequest) {
       await setSetting(AGENT_SETTING_KEYS.cycleRequest, null);
     }
     void logCycleEnd({
@@ -333,15 +368,23 @@ export async function runAgentCycle(options: { force?: boolean; reason?: string 
       errorCount: result.errors.length,
       durationMs: result.totalDurationMs,
     });
-    if (
-      remainingPending.some((observation) =>
+    // Go again only for work this cycle has not already tried and left unchanged. Otherwise an
+    // observation that keeps being skipped or failing would restart the cycle without end.
+    const remainingIds = new Set(remainingPending.map((observation) => observation.id));
+    const triedIds = new Set(pendingObservations.map((observation) => observation.id));
+    const madeProgress = pendingObservations.some(
+      (observation) => !remainingIds.has(observation.id),
+    );
+    const hasWorkLeft = remainingPending.some(
+      (observation) =>
+        (madeProgress || !triedIds.has(observation.id)) &&
         isObservationRunnableForAuthorizedCoops({
           observation,
           authorizedCoopIds,
           coops: authorizedCoops,
         }),
-      )
-    ) {
+    );
+    if (hasWorkLeft || hasNewerRequest) {
       queueMicrotask(() => {
         void runAgentCycle();
       });

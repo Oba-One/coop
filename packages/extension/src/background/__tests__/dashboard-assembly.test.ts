@@ -167,9 +167,13 @@ vi.mock('../../runtime/messages', async (importOriginal) => {
   };
 });
 
-const { buildProactiveSignals, buildSummary, getDashboard, refreshBadge } = await import(
-  '../dashboard'
-);
+const {
+  buildProactiveSignals,
+  buildSummary,
+  getDashboard,
+  refreshBadge,
+  refreshIfSyncStatusChanged,
+} = await import('../dashboard');
 
 function makeDraft(overrides: Partial<ReviewDraft> = {}): ReviewDraft {
   return {
@@ -551,6 +555,45 @@ describe('dashboard assembly', () => {
         draftCount: 2,
       }),
     });
+    expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes again only once the visible sync status changes', async () => {
+    const health = { offline: false, missingPermission: false, syncError: false };
+    contextMocks.getRuntimeHealth.mockResolvedValue(health);
+    await refreshBadge();
+    messageMocks.notifyDashboardUpdated.mockClear();
+
+    await refreshIfSyncStatusChanged();
+    await refreshIfSyncStatusChanged();
+    expect(messageMocks.notifyDashboardUpdated).not.toHaveBeenCalled();
+
+    contextMocks.getRuntimeHealth.mockResolvedValue({
+      ...health,
+      syncError: true,
+      lastSyncError: 'No signaling server connection.',
+    });
+    await refreshIfSyncStatusChanged();
+    await refreshIfSyncStatusChanged();
+    expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again on the next report when a refresh fails', async () => {
+    const health = { offline: false, missingPermission: false, syncError: false };
+    contextMocks.getRuntimeHealth.mockResolvedValue(health);
+    await refreshBadge();
+    messageMocks.notifyDashboardUpdated.mockClear();
+    contextMocks.getRuntimeHealth.mockResolvedValue({
+      ...health,
+      syncError: true,
+      lastSyncError: 'Sync stopped.',
+    });
+
+    vi.mocked(chrome.action.setIcon).mockRejectedValueOnce(new Error('icon failed'));
+    await expect(refreshIfSyncStatusChanged()).rejects.toThrow('icon failed');
+    expect(messageMocks.notifyDashboardUpdated).not.toHaveBeenCalled();
+
+    await refreshIfSyncStatusChanged();
     expect(messageMocks.notifyDashboardUpdated).toHaveBeenCalledTimes(1);
   });
 

@@ -10,6 +10,7 @@ import {
   createUnavailableOnchainState,
   deployCoopSafe,
   deriveSyncRoomId,
+  describeMemberAddress,
   describeOnchainModeSummary,
   ensureSyncRoomSecretRecord,
   getAuthSession,
@@ -23,6 +24,7 @@ import {
   parseInviteCode,
   predictMemberAccountAddress,
   redactSyncRoomSecrets,
+  resolveMemberAccountMode,
   saveLocalMemberSignerBinding,
   setAnchorCapability,
   setSyncRoomSecretRecord,
@@ -41,6 +43,7 @@ import {
   saveState,
   setLocalSetting,
   stateKeys,
+  updateCoop,
 } from '../context';
 import { refreshBadge } from '../dashboard';
 import { getOperatorState, logPrivilegedAction } from '../operator';
@@ -346,26 +349,26 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
   }
 
   // Predict creator's member account address
+  let predictedAccount: CoopSharedState['memberAccounts'][number] | undefined;
   try {
     const creatorMember = latestState.members[0];
     const creatorAccount = latestState.memberAccounts.find(
       (a) => a.memberId === creatorMember?.id && a.status === 'pending',
     );
     if (creatorMember && creatorAccount) {
+      const accountMode = resolveMemberAccountMode({
+        appMode: configuredOnchainMode,
+        onchainState: latestState.onchainState,
+      });
       const predictedAddress = await predictMemberAccountAddress({
+        mode: accountMode,
         authSession,
         coopId: latestState.profile.id,
         memberId: creatorMember.id,
         chainKey: latestState.onchainState.chainKey,
         accountType: creatorAccount.accountType,
       });
-      const updatedAccount = markAccountPredicted(creatorAccount, predictedAddress);
-      latestState = {
-        ...latestState,
-        memberAccounts: latestState.memberAccounts.map((a) =>
-          a.memberId === creatorMember.id ? updatedAccount : a,
-        ),
-      };
+      predictedAccount = markAccountPredicted(creatorAccount, predictedAddress, accountMode);
       await saveLocalMemberSignerBinding(
         db,
         createLocalMemberSignerBinding({
@@ -382,6 +385,7 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
   }
 
   // Initialize privacy primitives for the new coop
+  let creatorCommitment: string | undefined;
   try {
     const creatorMemberId = latestState.members[0]?.id;
     if (creatorMemberId) {
@@ -389,18 +393,25 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
         coopId: latestState.profile.id,
         memberId: creatorMemberId,
       });
-      // Add the creator's commitment to shared state for peer sync
-      latestState = {
-        ...latestState,
-        memberCommitments: [privacyResult.identity.commitment],
-      };
+      creatorCommitment = privacyResult.identity.commitment;
     }
   } catch (privacyError) {
     console.warn('[coop:privacy] Failed to initialize coop privacy:', privacyError);
   }
 
-  // Persist final state with all post-create mutations (prediction, privacy)
-  await saveState(latestState);
+  // The agent may have changed this coop since the first save, for example by linking its garden.
+  // Add the results to the latest stored version instead of saving the copy from above. A failure
+  // here reaches the member, because the coop would be missing its account.
+  latestState = await updateCoop(latestState.profile.id, (current) => ({
+    ...current,
+    memberAccounts: current.memberAccounts.map((account) =>
+      predictedAccount && account.id === predictedAccount.id ? predictedAccount : account,
+    ),
+    // Peers need the creator's commitment.
+    memberCommitments: creatorCommitment
+      ? [...new Set([...(current.memberCommitments ?? []), creatorCommitment])]
+      : current.memberCommitments,
+  }));
 
   try {
     const creatorMemberId = latestState.members[0]?.id;
@@ -547,14 +558,19 @@ export async function handleJoinCoop(message: Extract<RuntimeRequest, { type: 'j
   try {
     const memberAccount = latestState.memberAccounts.find((a) => a.memberId === joinedMember.id);
     if (memberAccount && memberAccount.status === 'pending') {
+      const accountMode = resolveMemberAccountMode({
+        appMode: configuredOnchainMode,
+        onchainState: latestState.onchainState,
+      });
       const predictedAddress = await predictMemberAccountAddress({
+        mode: accountMode,
         authSession,
         coopId: latestState.profile.id,
         memberId: joinedMember.id,
         chainKey: latestState.onchainState.chainKey,
         accountType: memberAccount.accountType,
       });
-      const updatedAccount = markAccountPredicted(memberAccount, predictedAddress);
+      const updatedAccount = markAccountPredicted(memberAccount, predictedAddress, accountMode);
       latestState = {
         ...latestState,
         memberAccounts: latestState.memberAccounts.map((a) =>
@@ -579,7 +595,11 @@ export async function handleJoinCoop(message: Extract<RuntimeRequest, { type: 'j
         await emitAgentObservationIfMissing({
           trigger: 'safe-add-owner-requested',
           title: `Trusted member ${joinedMember.displayName} needs Safe co-signer access`,
-          summary: `Add Kernel account ${predictedAddress} as Safe owner with threshold ${newThreshold}.`,
+          summary: `Add Kernel account ${describeMemberAddress({
+            address: predictedAddress,
+            coopId: latestState.profile.id,
+            memberId: joinedMember.id,
+          })} as Safe owner with threshold ${newThreshold}.`,
           coopId: latestState.profile.id,
           payload: {
             memberId: joinedMember.id,

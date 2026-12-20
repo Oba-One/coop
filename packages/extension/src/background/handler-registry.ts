@@ -59,7 +59,7 @@ import { listReceiverPairings, selectActiveReceiverPairingsForSync } from '@coop
 import { filterVisibleReceiverPairings } from '../runtime/receiver';
 import { consumePendingSidepanelIntent, setPendingSidepanelIntent } from './context';
 import { persistCoopRoomHandoff } from './coop-room-handoff';
-import { getDashboard, refreshBadge } from './dashboard';
+import { getDashboard, refreshBadge, refreshIfSyncStatusChanged } from './dashboard';
 import {
   handleApproveAction,
   handleExecuteAction,
@@ -590,7 +590,7 @@ export const handlerRegistry: HandlerRecord = {
       syncError: message.payload.syncError,
       lastSyncError: message.payload.note,
     });
-    await refreshBadge();
+    await refreshIfSyncStatusChanged();
     return { ok: true };
   },
 

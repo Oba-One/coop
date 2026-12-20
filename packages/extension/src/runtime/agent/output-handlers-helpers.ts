@@ -130,70 +130,15 @@ export function applyContextProvenanceToDraft(
   };
 }
 
-export function resolveSynthesisDraftContext(context: SkillOutputHandlerExecutionContext) {
-  const routedTargetCoopIds = [
+/** The coops a digest or insight is for: those its sources were routed to, or the current one. */
+export function resolveSynthesisTargetCoopIds(context: SkillOutputHandlerExecutionContext) {
+  return [
     ...new Set(
       context.relatedRoutings
         .map((routing) => routing.coopId)
         .concat(context.coop ? [context.coop.profile.id] : []),
     ),
   ];
-  const routedDraftId = context.relatedRoutings.find(
-    (routing) => typeof routing.draftId === 'string',
-  )?.draftId;
-  const existingDraft =
-    context.draft ??
-    context.relatedDrafts.find((draft) => draft.id === routedDraftId) ??
-    context.relatedDrafts.find(
-      (draft) =>
-        context.relatedRoutings.some((routing) => routing.extractId === draft.extractId) &&
-        draft.provenance.type === 'tab',
-    ) ??
-    null;
-
-  return {
-    existingDraft,
-    targetCoopIds:
-      routedTargetCoopIds.length > 0
-        ? routedTargetCoopIds
-        : context.coop
-          ? [context.coop.profile.id]
-          : [],
-  };
-}
-
-export function patchSynthesisDraft(input: {
-  draft: ReviewDraft;
-  generated: ReviewDraft;
-  targetCoopIds: string[];
-}) {
-  return {
-    ...input.draft,
-    title: input.generated.title,
-    summary: input.generated.summary,
-    whyItMatters: input.generated.whyItMatters,
-    suggestedNextStep: input.generated.suggestedNextStep,
-    tags: [...new Set([...input.draft.tags, ...input.generated.tags])],
-    category: input.generated.category,
-    confidence: Math.max(input.draft.confidence, input.generated.confidence),
-    suggestedTargetCoopIds: [
-      ...new Set([...input.draft.suggestedTargetCoopIds, ...input.targetCoopIds]),
-    ],
-    sourceRefs: uniqueStrings([
-      ...(input.draft.sourceRefs ?? []),
-      ...(input.generated.sourceRefs ?? []),
-    ]),
-    precedentTraceIds: uniqueStrings([
-      ...(input.draft.precedentTraceIds ?? []),
-      ...(input.generated.precedentTraceIds ?? []),
-    ]),
-    contextLabels: uniqueStrings([
-      ...(input.draft.contextLabels ?? []),
-      ...(input.generated.contextLabels ?? []),
-    ]),
-    confidenceAdjustment:
-      input.generated.confidenceAdjustment || input.draft.confidenceAdjustment || 0,
-  } satisfies ReviewDraft;
 }
 
 export function resolveGreenGoodsOperatorAddresses(coop: CoopSharedState) {

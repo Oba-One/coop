@@ -1,6 +1,6 @@
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { type SignalingConn, WebrtcProvider } from 'y-webrtc';
-import { WebsocketProvider } from 'y-websocket';
+import type { WebsocketProvider } from 'y-websocket';
 import type * as Y from 'yjs';
 import type { CoopSharedState, InviteHandoffRoom, SyncRoomConfig } from '../../contracts/schema';
 import {
@@ -15,6 +15,7 @@ import {
   buildAuthenticatedSignalingUrls,
   buildCoopSyncAuthParams,
   buildInviteHandoffAuthParams,
+  connectWebsocketSync,
   decodeRelayFrame,
   defaultIceServers,
   defaultWebsocketSyncUrl,
@@ -112,10 +113,12 @@ export function connectSyncProviders(
   const resolvedWsUrl = websocketSyncUrl ?? defaultWebsocketSyncUrl;
   if (resolvedWsUrl) {
     try {
-      websocket = new WebsocketProvider(resolvedWsUrl, room.roomId, doc, {
-        connect: true,
-        params: buildCoopSyncAuthParams(room),
-      });
+      websocket = connectWebsocketSync(
+        resolvedWsUrl,
+        room.roomId,
+        doc,
+        buildCoopSyncAuthParams(room),
+      );
     } catch (error) {
       void error;
       websocket = undefined;
@@ -180,10 +183,12 @@ export function connectInviteHandoffProviders(
   const resolvedWsUrl = websocketSyncUrl ?? defaultWebsocketSyncUrl;
   if (resolvedWsUrl) {
     try {
-      websocket = new WebsocketProvider(resolvedWsUrl, room.roomId, doc, {
-        connect: true,
-        params: buildInviteHandoffAuthParams(room),
-      });
+      websocket = connectWebsocketSync(
+        resolvedWsUrl,
+        room.roomId,
+        doc,
+        buildInviteHandoffAuthParams(room),
+      );
     } catch (error) {
       void error;
       websocket = undefined;

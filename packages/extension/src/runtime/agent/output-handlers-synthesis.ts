@@ -14,10 +14,9 @@ import { configuredOnchainMode } from '../config';
 import type { SkillOutputHandler } from './output-handlers-helpers';
 import {
   applyContextProvenanceToDraft,
-  patchSynthesisDraft,
   pushCreatedDraft,
   queueActionProposals,
-  resolveSynthesisDraftContext,
+  resolveSynthesisTargetCoopIds,
 } from './output-handlers-helpers';
 
 export const handleMemoryInsightOutput: SkillOutputHandler = async (input) => {
@@ -34,46 +33,25 @@ export const handleMemoryInsightOutput: SkillOutputHandler = async (input) => {
 
   const createdDraftIds: string[] = [];
   const insights = (input.output as MemoryInsightOutput).insights;
-  const synthesisContext = resolveSynthesisDraftContext(input.context);
-  for (const [index, insight] of insights.entries()) {
-    const generatedDraft = applyContextProvenanceToDraft(
-      createMemoryInsightDraft({
-        observationId: input.observation.id,
-        planId: input.plan.id,
-        skillRunId: input.run.id,
-        skillId: input.skillId,
-        coopId: input.context.coop.profile.id,
-        output: insight,
-      }),
-      input.context,
-    );
-    if (index === 0 && synthesisContext.existingDraft) {
-      const patchedDraft = applyContextProvenanceToDraft(
-        patchSynthesisDraft({
-          draft: synthesisContext.existingDraft,
-          generated: generatedDraft,
-          targetCoopIds: synthesisContext.targetCoopIds,
+  const targetCoopIds = resolveSynthesisTargetCoopIds(input.context);
+  for (const insight of insights) {
+    // Always its own draft. A member's captured draft keeps its title and summary.
+    const draft = {
+      ...applyContextProvenanceToDraft(
+        createMemoryInsightDraft({
+          observationId: input.observation.id,
+          planId: input.plan.id,
+          skillRunId: input.run.id,
+          skillId: input.skillId,
+          coopId: input.context.coop.profile.id,
+          output: insight,
         }),
         input.context,
-      );
-      await input.saveReviewDraft(patchedDraft);
-      input.context.draft = patchedDraft;
-      continue;
-    }
-
-    const nextDraft = {
-      ...generatedDraft,
-      suggestedTargetCoopIds:
-        synthesisContext.targetCoopIds.length > 0
-          ? synthesisContext.targetCoopIds
-          : generatedDraft.suggestedTargetCoopIds,
+      ),
+      suggestedTargetCoopIds: targetCoopIds,
     } satisfies ReviewDraft;
-    await input.saveReviewDraft(nextDraft);
-    pushCreatedDraft({
-      context: input.context,
-      draftId: nextDraft.id,
-      createdDraftIds,
-    });
+    await input.saveReviewDraft(draft);
+    pushCreatedDraft({ context: input.context, draftId: draft.id, createdDraftIds });
   }
 
   return {
@@ -98,48 +76,24 @@ export const handleReviewDigestOutput: SkillOutputHandler = async (input) => {
     };
   }
 
-  const generatedDraft = applyContextProvenanceToDraft(
-    createReviewDigestDraft({
-      observationId: input.observation.id,
-      planId: input.plan.id,
-      skillRunId: input.run.id,
-      skillId: input.skillId,
-      coopId: input.context.coop.profile.id,
-      output: input.output as ReviewDigestOutput,
-    }),
-    input.context,
-  );
-  const synthesisContext = resolveSynthesisDraftContext(input.context);
-  let createdDraftIds: string[] = [];
-
-  if (synthesisContext.existingDraft) {
-    const patchedDraft = applyContextProvenanceToDraft(
-      patchSynthesisDraft({
-        draft: synthesisContext.existingDraft,
-        generated: generatedDraft,
-        targetCoopIds: synthesisContext.targetCoopIds,
+  // Always its own draft. A member's captured draft keeps its title and summary.
+  const draft = {
+    ...applyContextProvenanceToDraft(
+      createReviewDigestDraft({
+        observationId: input.observation.id,
+        planId: input.plan.id,
+        skillRunId: input.run.id,
+        skillId: input.skillId,
+        coopId: input.context.coop.profile.id,
+        output: input.output as ReviewDigestOutput,
       }),
       input.context,
-    );
-    await input.saveReviewDraft(patchedDraft);
-    input.context.draft = patchedDraft;
-  } else {
-    const nextDraft = {
-      ...generatedDraft,
-      suggestedTargetCoopIds:
-        synthesisContext.targetCoopIds.length > 0
-          ? synthesisContext.targetCoopIds
-          : generatedDraft.suggestedTargetCoopIds,
-    } satisfies ReviewDraft;
-    await input.saveReviewDraft(nextDraft);
-
-    createdDraftIds = [];
-    pushCreatedDraft({
-      context: input.context,
-      draftId: nextDraft.id,
-      createdDraftIds,
-    });
-  }
+    ),
+    suggestedTargetCoopIds: resolveSynthesisTargetCoopIds(input.context),
+  } satisfies ReviewDraft;
+  const createdDraftIds: string[] = [];
+  await input.saveReviewDraft(draft);
+  pushCreatedDraft({ context: input.context, draftId: draft.id, createdDraftIds });
 
   return {
     plan: input.plan,

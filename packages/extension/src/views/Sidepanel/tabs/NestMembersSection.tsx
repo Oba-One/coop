@@ -1,4 +1,10 @@
-import { type CoopSharedState, formatCoopSpaceTypeLabel, getCoopChainLabel } from '@coop/shared';
+import {
+  type CoopSharedState,
+  DEMO_ADDRESS_WARNING,
+  formatCoopSpaceTypeLabel,
+  getCoopChainLabel,
+  isDemoMemberAddress,
+} from '@coop/shared';
 import type { DashboardResponse } from '../../../runtime/messages';
 import { Tooltip } from '../../shared/Tooltip';
 import { getAddressExplorerUrl, truncateAddress } from '../helpers';
@@ -61,17 +67,25 @@ export function NestMembersSection({
               <div>
                 <strong>Shared nest</strong>
                 <p className="helper-text">
-                  <a
-                    href={getAddressExplorerUrl(
-                      activeCoop.onchainState.safeAddress,
-                      activeCoop.onchainState.chainKey,
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="source-link"
-                  >
-                    {truncateAddress(activeCoop.onchainState.safeAddress)}
-                  </a>
+                  {/* Only a deployed Safe has a real address. Any other state uses a made-up one. */}
+                  {activeCoop.onchainState.safeCapability === 'executed' ? (
+                    <a
+                      href={getAddressExplorerUrl(
+                        activeCoop.onchainState.safeAddress,
+                        activeCoop.onchainState.chainKey,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="source-link"
+                    >
+                      {truncateAddress(activeCoop.onchainState.safeAddress)}
+                    </a>
+                  ) : (
+                    <>
+                      {truncateAddress(activeCoop.onchainState.safeAddress)} (no live Safe yet, do
+                      not send funds)
+                    </>
+                  )}
                   <br />
                   {getCoopChainLabel(activeCoop.onchainState.chainKey)} ·{' '}
                   {activeCoop.onchainState.statusNote}
@@ -92,17 +106,27 @@ export function NestMembersSection({
                     {advancedControls && memberAccount?.accountAddress ? (
                       <>
                         {' · '}
-                        <a
-                          href={getAddressExplorerUrl(
-                            memberAccount.accountAddress,
-                            activeCoop.onchainState.chainKey,
-                          )}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="source-link"
-                        >
-                          {truncateAddress(memberAccount.accountAddress)}
-                        </a>{' '}
+                        {isDemoMemberAddress({
+                          address: memberAccount.accountAddress,
+                          coopId: activeCoop.profile.id,
+                          memberId: member.id,
+                        }) ? (
+                          <>
+                            {truncateAddress(memberAccount.accountAddress)} {DEMO_ADDRESS_WARNING}
+                          </>
+                        ) : (
+                          <a
+                            href={getAddressExplorerUrl(
+                              memberAccount.accountAddress,
+                              activeCoop.onchainState.chainKey,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="source-link"
+                          >
+                            {truncateAddress(memberAccount.accountAddress)}
+                          </a>
+                        )}{' '}
                         <span className="badge">{memberAccount.accountType}</span>
                       </>
                     ) : null}

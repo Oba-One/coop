@@ -1,3 +1,4 @@
+import type { ReviewDraft } from '@coop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // --- Chrome API mock ---
@@ -421,7 +422,7 @@ vi.mock('../messages', () => ({
 
 // --- Import module under test after all mocks ---
 
-const { runAgentCycle, triggerRetryForSkillRun } = await import('../agent/runner');
+const { maybePatchDraft, runAgentCycle, triggerRetryForSkillRun } = await import('../agent/runner');
 
 // --- Helpers ---
 
@@ -705,6 +706,36 @@ describe('agent-runner', () => {
       expect(mockLogCycleStart).toHaveBeenCalled();
       expect(result.processedObservationIds).toContain('obs-1');
     });
+
+    it('runs one cycle when two requests arrive together', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([makeObservation()]);
+      mockSelectSkillIdsForObservation.mockReturnValue([]);
+
+      const results = await Promise.all([
+        runAgentCycle({ force: true }),
+        runAgentCycle({ force: true }),
+      ]);
+
+      expect(mockLogCycleStart).toHaveBeenCalledTimes(1);
+      expect(results.flatMap((result) => result.processedObservationIds)).toEqual(['obs-1']);
+      await runAgentCycle({ force: true });
+      expect(mockLogCycleStart).toHaveBeenCalledTimes(2);
+    });
+
+    it('can start again after a cycle fails to start', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockRejectedValueOnce(new Error('database closed'));
+      await expect(runAgentCycle({ force: true })).rejects.toThrow('database closed');
+
+      mockListAgentObservationsByStatus.mockResolvedValue([makeObservation()]);
+      mockSelectSkillIdsForObservation.mockReturnValue([]);
+      const result = await runAgentCycle({ force: true });
+
+      expect(result.processedObservationIds).toContain('obs-1');
+    });
   });
 
   // 1b. Stuck-state recovery
@@ -960,6 +991,108 @@ describe('agent-runner', () => {
       await runAgentCycle({ force: true });
 
       expect(globalThis.queueMicrotask).toHaveBeenCalled();
+    });
+
+    it('does not restart for an observation it already tried and left pending', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([makeObservation({ id: 'obs-stuck' })]);
+      mockListAgentPlansByObservationId.mockResolvedValue([
+        { id: 'plan-abandoned', status: 'executing' },
+      ]);
+
+      await runAgentCycle({ force: true });
+
+      expect(globalThis.queueMicrotask).not.toHaveBeenCalled();
+    });
+
+    it('runs the rest of the batch when one observation fails', async () => {
+      mockSettings.set('agent-cycle-state', { running: false });
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([
+        makeObservation({ id: 'obs-bad' }),
+        makeObservation({ id: 'obs-good' }),
+      ]);
+      mockListAgentPlansByObservationId.mockResolvedValue([]);
+      mockListAgentObservations.mockRejectedValueOnce(new Error('read failed'));
+
+      const result = await runAgentCycle({ force: true });
+
+      expect(result.errors).toContain('read failed');
+      expect(result.processedObservationIds).toHaveLength(1);
+      expect(mockSaveAgentPlan).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ status: 'failed', failureReason: 'read failed' }),
+      );
+    });
+
+    it('keeps a request that arrives during a cycle, and runs again for it', async () => {
+      const first = { id: 'request-1', requestedAt: '2026-03-22T00:00:00.000Z', reason: 'first' };
+      const second = { id: 'request-2', requestedAt: '2026-03-22T00:00:01.000Z', reason: 'second' };
+      mockSettings.set('agent-cycle-state', { running: false });
+      mockSettings.set('agent-cycle-request', first);
+      setupAuthorizedCoop();
+      mockListAgentObservationsByStatus.mockResolvedValue([]);
+      mockGetAuthSession.mockImplementationOnce(async () => {
+        mockSettings.set('agent-cycle-request', second);
+        return { primaryAddress: '0x1111' };
+      });
+
+      await runAgentCycle();
+
+      expect(mockSettings.get('agent-cycle-request')).toEqual(second);
+      expect(globalThis.queueMicrotask).toHaveBeenCalledTimes(1);
+
+      await runAgentCycle();
+      expect(mockSettings.get('agent-cycle-request')).toBeNull();
+      expect(globalThis.queueMicrotask).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('maybePatchDraft', () => {
+    const output = {
+      draftId: 'draft-1',
+      ready: true,
+      suggestions: [],
+      proposedPatch: { title: 'Reworded', summary: 'Reworded summary', tags: ['funding'] },
+    };
+    const draft = { id: 'draft-1', title: 'My page', summary: 'My summary', tags: [] };
+
+    it('keeps the title and summary of a captured draft', async () => {
+      const captured = { ...draft, provenance: { type: 'tab' } } as unknown as ReviewDraft;
+      mockGetReviewDraft.mockResolvedValueOnce(captured);
+
+      const patched = await maybePatchDraft(captured, output);
+
+      expect(patched).toEqual({ ...captured, tags: ['funding'] });
+      expect(mockSaveReviewDraft).toHaveBeenCalledWith(expect.anything(), patched);
+    });
+
+    it('can reword a draft the agent wrote', async () => {
+      const brief = { ...draft, provenance: { type: 'agent' } } as unknown as ReviewDraft;
+      mockGetReviewDraft.mockResolvedValueOnce(brief);
+
+      await maybePatchDraft(brief, output);
+
+      expect(mockSaveReviewDraft).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ title: 'Reworded', summary: 'Reworded summary' }),
+      );
+    });
+
+    it('keeps edits made during the check, and does not bring back a removed draft', async () => {
+      const captured = { ...draft, provenance: { type: 'tab' } } as unknown as ReviewDraft;
+      mockGetReviewDraft.mockResolvedValueOnce({ ...captured, title: 'Edited since' });
+      await maybePatchDraft(captured, output);
+      expect(mockSaveReviewDraft).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ title: 'Edited since', tags: ['funding'] }),
+      );
+
+      mockSaveReviewDraft.mockClear();
+      mockGetReviewDraft.mockResolvedValueOnce(undefined);
+      await expect(maybePatchDraft(captured, output)).resolves.toBeNull();
+      expect(mockSaveReviewDraft).not.toHaveBeenCalled();
     });
   });
 

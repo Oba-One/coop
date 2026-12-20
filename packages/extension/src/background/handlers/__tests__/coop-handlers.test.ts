@@ -1,4 +1,4 @@
-import type { AnchorCapability } from '@coop/shared';
+import type { AnchorCapability, CoopSharedState } from '@coop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeAuthSession, makeCoopState } from '../../../__tests__/fixtures';
 
@@ -91,6 +91,7 @@ vi.mock('../../context', () => ({
   },
   getCoops: vi.fn().mockResolvedValue([]),
   saveState: vi.fn(),
+  updateCoop: vi.fn(),
   setLocalSetting: vi.fn(),
   stateKeys: {
     activeCoopId: 'active-coop-id',
@@ -137,7 +138,7 @@ vi.mock('../agent', () => ({
 
 const { handleCreateCoop, handleJoinCoop, handleResolveOnchainState, handleSetAnchorMode } =
   await import('../coop');
-const { getCoops, notifyExtensionEvent, saveState, setLocalSetting } = await import(
+const { getCoops, notifyExtensionEvent, saveState, setLocalSetting, updateCoop } = await import(
   '../../context'
 );
 const { getOperatorState, logPrivilegedAction } = await import('../../operator');
@@ -155,6 +156,17 @@ function makeAnchorCapability(overrides: Partial<AnchorCapability> = {}): Anchor
 }
 
 describe('coop handlers', () => {
+  beforeEach(() => {
+    let stored: CoopSharedState;
+    vi.mocked(saveState).mockImplementation(async (state) => {
+      stored = state;
+    });
+    vi.mocked(updateCoop).mockImplementation(async (_coopId, apply) => {
+      stored = apply(stored);
+      return stored;
+    });
+  });
+
   it('creates a coop with valid input and persists state', async () => {
     const result = await handleCreateCoop({
       type: 'create-coop',
@@ -599,6 +611,7 @@ describe('coop handlers', () => {
     expect(result.ok).toBe(true);
     expect(vi.mocked(shared.predictMemberAccountAddress)).toHaveBeenCalledWith(
       expect.objectContaining({
+        mode: 'live',
         coopId: expect.any(String),
         memberId: 'member-creator-1',
         chainKey: expect.any(String),
@@ -613,8 +626,68 @@ describe('coop handlers', () => {
         passkeyCredentialId: 'credential-1',
       }),
     );
-    // saveState called at least twice: initial save + post-prediction save
-    expect(vi.mocked(saveState).mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect((result.data as CoopSharedState).memberAccounts[0]).toMatchObject({
+      accountAddress: '0x2222222222222222222222222222222222222222',
+      status: 'predicted',
+    });
+  });
+
+  it('reports a failure to save the account instead of hiding it', async () => {
+    vi.mocked(updateCoop).mockRejectedValueOnce(new Error('storage is full'));
+
+    await expect(
+      handleCreateCoop({
+        type: 'create-coop',
+        payload: {
+          coopName: 'Account Prediction Coop',
+          purpose: 'Test that creator account prediction runs.',
+          creatorDisplayName: 'Mina',
+          captureMode: 'manual',
+          seedContribution: 'Testing the member account prediction flow.',
+          creator: {
+            id: 'member-creator-1',
+            displayName: 'Mina',
+            role: 'creator',
+            authMode: 'passkey',
+            address: '0x1111111111111111111111111111111111111111',
+            joinedAt: '2026-03-01T00:00:00.000Z',
+            identityWarning: '',
+            passkeyCredentialId: 'credential-1',
+          },
+          setupInsights: {
+            summary: 'A coop for testing account prediction.',
+            crossCuttingPainPoints: ['Knowledge fragmentation'],
+            crossCuttingOpportunities: ['Shared artifacts'],
+            lenses: [
+              {
+                lens: 'capital-formation',
+                currentState: 'No shared funding leads.',
+                painPoints: 'Leads get lost.',
+                improvements: 'Capture into coop feed.',
+              },
+              {
+                lens: 'impact-reporting',
+                currentState: 'Metrics gathered manually.',
+                painPoints: 'Evidence arrives late.',
+                improvements: 'Collect evidence steadily.',
+              },
+              {
+                lens: 'governance-coordination',
+                currentState: 'Decisions spread across tools.',
+                painPoints: 'Follow-up items slip.',
+                improvements: 'Shared review queue.',
+              },
+              {
+                lens: 'knowledge-garden-resources',
+                currentState: 'Resources in individual tabs.',
+                painPoints: 'Repeated research.',
+                improvements: 'Shared references.',
+              },
+            ],
+          },
+        },
+      }),
+    ).rejects.toThrow('storage is full');
   });
 
   it('rejects coop join when no passkey session exists', async () => {

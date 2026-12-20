@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ActionBundle, CoopSharedState } from '@coop/shared';
+import type { ActionBundle, AuthSession, CoopSharedState } from '@coop/shared';
+import { predictMemberAccountAddress } from '@coop/shared';
 import {
   makeCoopState,
   makeGreenGoodsMemberBinding,
@@ -348,6 +349,39 @@ describe('RoostTab interactions', () => {
     await user.click(screen.getByRole('button', { name: /garden/i }));
 
     expect(screen.getByText(/green goods is not enabled/i)).toBeInTheDocument();
+  });
+
+  it.each([true, false])('warns about a demo account while sync is pending: %s', async (demo) => {
+    const user = userEvent.setup();
+    const accountAddress = demo
+      ? await predictMemberAccountAddress({
+          mode: 'mock',
+          authSession: {} as AuthSession,
+          coopId: 'coop-1',
+          memberId: 'member-1',
+          chainKey: 'sepolia',
+        })
+      : '0x1234567890abcdef1234567890abcdef12345678';
+    const activeCoop = createCoop({
+      memberAccounts: [makeMemberOnchainAccount({ memberId: 'member-1', accountAddress })],
+      greenGoods: makeGreenGoodsState({
+        status: 'linked',
+        gardenAddress: '0x1234567890abcdef1234567890abcdef12345678',
+        memberBindings: [
+          makeGreenGoodsMemberBinding({ memberId: 'member-1', status: 'pending-sync' }),
+        ],
+      }),
+    });
+
+    render(
+      <RoostTab
+        {...buildProps({ uiMode: 'advanced', activeCoop, activeMember: activeCoop.members[0] })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /garden/i }));
+
+    expect(screen.getByText(/your account is provisioned/i)).toBeInTheDocument();
+    expect(screen.queryAllByText(/this is a demo account/i)).toHaveLength(demo ? 1 : 0);
   });
 
   it('renders the Green Goods workflow on the Garden tab when ready and filters gardener bundles', async () => {

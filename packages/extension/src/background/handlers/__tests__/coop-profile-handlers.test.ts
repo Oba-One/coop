@@ -258,6 +258,41 @@ describe('coop profile and membership handlers', () => {
     expect(dashboardMocks.refreshBadge).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { safeCapability: 'executed', expectedMode: 'live' },
+    { safeCapability: 'stubbed', expectedMode: 'mock' },
+  ] as const)(
+    'gives a mock build joining a coop with a $safeCapability Safe a $expectedMode address',
+    async ({ safeCapability, expectedMode }) => {
+      const joined = sharedMocks.joinCoop() as { state: CoopSharedState; member: unknown };
+      sharedMocks.joinCoop.mockReturnValue({
+        ...joined,
+        state: {
+          ...joined.state,
+          onchainState: { ...joined.state.onchainState, safeCapability },
+        },
+      });
+
+      await handleJoinCoop({
+        type: 'join-coop',
+        payload: {
+          inviteCode: 'COOP-INVITE',
+          displayName: 'Bo',
+          seedContribution: 'I bring operator coverage.',
+        },
+      });
+
+      expect(sharedMocks.predictMemberAccountAddress).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: expectedMode }),
+      );
+      expect(sharedMocks.markAccountPredicted).toHaveBeenCalledWith(
+        expect.anything(),
+        '0x3333333333333333333333333333333333333333',
+        expectedMode,
+      );
+    },
+  );
+
   it('rejects joins when the invite proof does not match the existing coop', async () => {
     sharedMocks.verifyInviteCodeProof.mockReturnValueOnce(false);
 

@@ -87,6 +87,35 @@ export async function saveCoopState(db: CoopDexie, state: CoopSharedState) {
   });
 }
 
+/**
+ * Changes a stored coop in one transaction, so a save that happens at the same time is not lost.
+ * Returns undefined when the coop is not stored. `apply` runs inside the transaction, so it must not
+ * wait for anything. The sync room stays exactly as stored, because its secrets are kept separately.
+ */
+export async function updateStoredCoop(
+  db: CoopDexie,
+  coopId: string,
+  apply: (current: CoopSharedState) => CoopSharedState,
+): Promise<CoopSharedState | undefined> {
+  return db.transaction('rw', db.coopDocs, async () => {
+    const existing = await db.coopDocs.get(coopId);
+    if (!existing) {
+      return undefined;
+    }
+    const doc = hydrateCoopDoc(existing.encodedState);
+
+    try {
+      const current = readCoopState(doc);
+      writeCoopState(doc, { ...apply(current), syncRoom: current.syncRoom });
+      const next = readCoopState(doc);
+      await db.coopDocs.put({ id: coopId, encodedState: encodeCoopDoc(doc), updatedAt: nowIso() });
+      return next;
+    } finally {
+      doc.destroy();
+    }
+  });
+}
+
 function getRawCoopId(raw: Record<string, unknown>) {
   return typeof raw.profile === 'object' &&
     raw.profile !== null &&
