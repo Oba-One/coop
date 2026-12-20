@@ -1,12 +1,13 @@
 import {
   type CoopSharedState,
+  DEMO_ADDRESS_WARNING,
   formatCoopSpaceTypeLabel,
   getCoopChainLabel,
   isDemoMemberAddress,
 } from '@coop/shared';
 import type { DashboardResponse } from '../../../runtime/messages';
 import { Tooltip } from '../../shared/Tooltip';
-import { DEMO_ADDRESS_WARNING, getAddressExplorerUrl, truncateAddress } from '../helpers';
+import { getAddressExplorerUrl, truncateAddress } from '../helpers';
 import type { SidepanelOrchestration } from '../hooks/useSidepanelOrchestration';
 import {
   NestMemoryCharterSection,
@@ -66,17 +67,25 @@ export function NestMembersSection({
               <div>
                 <strong>Shared nest</strong>
                 <p className="helper-text">
-                  <a
-                    href={getAddressExplorerUrl(
-                      activeCoop.onchainState.safeAddress,
-                      activeCoop.onchainState.chainKey,
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="source-link"
-                  >
-                    {truncateAddress(activeCoop.onchainState.safeAddress)}
-                  </a>
+                  {/* Only a deployed Safe has a real address. Any other state uses a made-up one. */}
+                  {activeCoop.onchainState.safeCapability === 'executed' ? (
+                    <a
+                      href={getAddressExplorerUrl(
+                        activeCoop.onchainState.safeAddress,
+                        activeCoop.onchainState.chainKey,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="source-link"
+                    >
+                      {truncateAddress(activeCoop.onchainState.safeAddress)}
+                    </a>
+                  ) : (
+                    <>
+                      {truncateAddress(activeCoop.onchainState.safeAddress)} (no live Safe yet, do
+                      not send funds)
+                    </>
+                  )}
                   <br />
                   {getCoopChainLabel(activeCoop.onchainState.chainKey)} ·{' '}
                   {activeCoop.onchainState.statusNote}

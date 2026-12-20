@@ -75,6 +75,7 @@ export function GardenSection({
             <h2>Green Goods</h2>
             <GreenGoodsAccessSummary
               activeCoop={activeCoop}
+              memberId={activeMember.id}
               memberAccount={memberAccount}
               memberBinding={memberBinding}
               memberGardenerBundles={memberGardenerBundles}

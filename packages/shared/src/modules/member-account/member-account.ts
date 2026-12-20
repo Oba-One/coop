@@ -329,6 +329,21 @@ export function isDemoMemberAddress(input: {
   );
 }
 
+/** Shown with every made-up address, because nobody holds the keys to it. */
+export const DEMO_ADDRESS_WARNING = '(demo address, do not send funds)';
+
+/** A member's address as text for people, with a warning when it is a made-up one. */
+export function describeMemberAddress(input: {
+  address: string;
+  coopId: string;
+  memberId: string | undefined;
+}): string {
+  const { address, coopId, memberId } = input;
+  return memberId && isDemoMemberAddress({ address, coopId, memberId })
+    ? `${address} ${DEMO_ADDRESS_WARNING}`
+    : address;
+}
+
 /** Predict the counterfactual account address for a member's smart account. */
 export async function predictMemberAccountAddress(input: {
   mode: IntegrationMode;

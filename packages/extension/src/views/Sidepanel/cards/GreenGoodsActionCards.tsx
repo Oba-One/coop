@@ -1,12 +1,11 @@
 import {
   type ActionBundle,
   type CoopSharedState,
+  describeMemberAddress,
   formatMemberAccountStatus,
   formatMemberAccountType,
-  isDemoMemberAddress,
 } from '@coop/shared';
 import { useState } from 'react';
-import { DEMO_ADDRESS_WARNING } from '../helpers';
 
 // ---------------------------------------------------------------------------
 // Prop types
@@ -14,6 +13,7 @@ import { DEMO_ADDRESS_WARNING } from '../helpers';
 
 export interface GreenGoodsAccessSummaryProps {
   activeCoop: CoopSharedState;
+  memberId: string;
   memberAccount: CoopSharedState['memberAccounts'][number] | undefined;
   memberBinding: { status: string; actorAddress?: string; lastSyncedAt?: string } | undefined;
   memberGardenerBundles: ActionBundle[];
@@ -42,10 +42,15 @@ export interface GreenGoodsProvisionButtonProps {
 
 export function GreenGoodsAccessSummary({
   activeCoop,
+  memberId,
   memberAccount,
   memberBinding,
   memberGardenerBundles,
 }: GreenGoodsAccessSummaryProps) {
+  const actorAddress = memberAccount?.accountAddress ?? memberBinding?.actorAddress;
+  const describeAddress = (address: string) =>
+    describeMemberAddress({ address, memberId, coopId: activeCoop.profile.id });
+
   return (
     <div className="stack">
       <div className="summary-strip">
@@ -96,17 +101,9 @@ export function GreenGoodsAccessSummary({
         <div>
           <strong>Predicted actor address</strong>
           <p className="helper-text">
-            {memberAccount?.accountAddress ??
-              memberBinding?.actorAddress ??
-              'Provision this browser to derive your member smart account.'}
-            {memberAccount &&
-            isDemoMemberAddress({
-              address: memberAccount.accountAddress,
-              coopId: memberAccount.coopId,
-              memberId: memberAccount.memberId,
-            })
-              ? ` ${DEMO_ADDRESS_WARNING}`
-              : null}
+            {actorAddress
+              ? describeAddress(actorAddress)
+              : 'Provision this browser to derive your member smart account.'}
           </p>
         </div>
         <div>
@@ -147,7 +144,7 @@ export function GreenGoodsAccessSummary({
                     : 'Remove gardener'}
                 </span>
               </div>
-              <strong>{bundle.payload.gardenerAddress as string}</strong>
+              <strong>{describeAddress(bundle.payload.gardenerAddress as string)}</strong>
               <div className="helper-text">
                 Queued {new Date(bundle.createdAt).toLocaleString()}
               </div>

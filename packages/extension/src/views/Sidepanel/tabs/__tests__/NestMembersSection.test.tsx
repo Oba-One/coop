@@ -16,7 +16,11 @@ vi.mock('../NestReceiverSection', () => ({ NestReceiverSection: () => null }));
 
 const REAL_ADDRESS = '0x1234567890abcdef1234567890abcdef12345678';
 
-async function renderMembers(input: { onchainMode: 'mock' | 'live'; demo: boolean }) {
+async function renderMembers(input: {
+  onchainMode: 'mock' | 'live';
+  demo: boolean;
+  safeCapability?: 'executed' | 'stubbed' | 'unavailable';
+}) {
   const base = makeCoopState();
   const address = input.demo
     ? await predictMemberAccountAddress({
@@ -29,6 +33,10 @@ async function renderMembers(input: { onchainMode: 'mock' | 'live'; demo: boolea
     : REAL_ADDRESS;
   const activeCoop = {
     ...base,
+    onchainState: {
+      ...base.onchainState,
+      safeCapability: input.safeCapability ?? base.onchainState.safeCapability,
+    },
     memberAccounts: [
       { memberId: base.members[0].id, accountAddress: address, accountType: 'kernel' },
     ],
@@ -78,4 +86,15 @@ describe('NestMembersSection', () => {
       expect(link).toBeTruthy();
     },
   );
+
+  it.each([
+    ['executed', 1],
+    ['stubbed', 0],
+    ['unavailable', 0],
+  ] as const)('links the Safe address only when it is deployed (%s)', async (capability, links) => {
+    await renderMembers({ onchainMode: 'mock', demo: true, safeCapability: capability });
+
+    expect(screen.queryAllByRole('link')).toHaveLength(links);
+    expect(screen.queryAllByText(/no live safe yet, do not send funds/i)).toHaveLength(1 - links);
+  });
 });

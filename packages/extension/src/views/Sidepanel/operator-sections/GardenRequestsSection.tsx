@@ -7,12 +7,11 @@ import type {
   GreenGoodsWorkApprovalRequest,
 } from '@coop/shared';
 import {
+  describeMemberAddress,
   formatActionClassLabel,
   formatActionLogEventLabel,
-  isDemoMemberAddress,
 } from '@coop/shared';
 import { useState } from 'react';
-import { DEMO_ADDRESS_WARNING } from '../helpers';
 import { isGardenerActionClass, readPayloadString } from './helpers';
 
 export type GardenRequestsSectionProps = {
@@ -65,10 +64,7 @@ export function GardenRequestsSection(props: GardenRequestsSectionProps) {
   );
   const memberBindings = props.greenGoodsContext?.memberBindings ?? [];
   const describeAddress = (memberId: string | undefined, address: string) =>
-    memberId &&
-    isDemoMemberAddress({ address, coopId: props.greenGoodsContext?.coopId ?? '', memberId })
-      ? `${address} ${DEMO_ADDRESS_WARNING}`
-      : address;
+    describeMemberAddress({ address, memberId, coopId: props.greenGoodsContext?.coopId ?? '' });
   const syncableBindings = memberBindings.filter((binding) => binding.status !== 'synced');
   const pendingAccountBindings = memberBindings.filter(
     (binding) => binding.status === 'pending-account',

@@ -10,6 +10,7 @@ import {
   createUnavailableOnchainState,
   deployCoopSafe,
   deriveSyncRoomId,
+  describeMemberAddress,
   describeOnchainModeSummary,
   ensureSyncRoomSecretRecord,
   getAuthSession,
@@ -590,7 +591,11 @@ export async function handleJoinCoop(message: Extract<RuntimeRequest, { type: 'j
         await emitAgentObservationIfMissing({
           trigger: 'safe-add-owner-requested',
           title: `Trusted member ${joinedMember.displayName} needs Safe co-signer access`,
-          summary: `Add Kernel account ${predictedAddress} as Safe owner with threshold ${newThreshold}.`,
+          summary: `Add Kernel account ${describeMemberAddress({
+            address: predictedAddress,
+            coopId: latestState.profile.id,
+            memberId: joinedMember.id,
+          })} as Safe owner with threshold ${newThreshold}.`,
           coopId: latestState.profile.id,
           payload: {
             memberId: joinedMember.id,

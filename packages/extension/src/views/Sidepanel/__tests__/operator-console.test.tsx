@@ -322,6 +322,7 @@ describe('operator console', () => {
               memberId: 'member-1',
               memberDisplayName: 'Ari',
               actorAddress: address,
+              syncedActorAddress: address,
               desiredRoles: ['gardener'],
               currentRoles: [],
               status: 'pending-sync',
@@ -336,13 +337,26 @@ describe('operator console', () => {
             },
           ],
         }}
+        actionQueue={[
+          {
+            id: 'bundle-1',
+            actionClass: 'green-goods-add-gardener',
+            status: 'approved',
+            coopId: 'coop-1',
+            payload: { coopId: 'coop-1', memberId: 'member-1', gardenerAddress: address },
+            createdAt: '2026-03-20T00:05:00.000Z',
+          } as unknown as ActionBundle,
+        ]}
       />,
     );
     await expandSection(user, 'Garden Requests');
 
+    // Actor, last synced actor and queued gardener. The other member's real address has no warning.
     const warnings = screen.getAllByText(/demo address, do not send funds/i);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toHaveTextContent(address);
+    expect(warnings).toHaveLength(3);
+    for (const warning of warnings) {
+      expect(warning).toHaveTextContent(address);
+    }
   });
 
   it('queues a Hypercert mint package from the garden requests panel', async () => {
