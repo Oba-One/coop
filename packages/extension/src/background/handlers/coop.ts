@@ -43,6 +43,7 @@ import {
   saveState,
   setLocalSetting,
   stateKeys,
+  updateCoop,
 } from '../context';
 import { refreshBadge } from '../dashboard';
 import { getOperatorState, logPrivilegedAction } from '../operator';
@@ -348,6 +349,7 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
   }
 
   // Predict creator's member account address
+  let predictedAccount: CoopSharedState['memberAccounts'][number] | undefined;
   try {
     const creatorMember = latestState.members[0];
     const creatorAccount = latestState.memberAccounts.find(
@@ -366,13 +368,7 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
         chainKey: latestState.onchainState.chainKey,
         accountType: creatorAccount.accountType,
       });
-      const updatedAccount = markAccountPredicted(creatorAccount, predictedAddress, accountMode);
-      latestState = {
-        ...latestState,
-        memberAccounts: latestState.memberAccounts.map((a) =>
-          a.memberId === creatorMember.id ? updatedAccount : a,
-        ),
-      };
+      predictedAccount = markAccountPredicted(creatorAccount, predictedAddress, accountMode);
       await saveLocalMemberSignerBinding(
         db,
         createLocalMemberSignerBinding({
@@ -389,6 +385,7 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
   }
 
   // Initialize privacy primitives for the new coop
+  let creatorCommitment: string | undefined;
   try {
     const creatorMemberId = latestState.members[0]?.id;
     if (creatorMemberId) {
@@ -396,18 +393,25 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
         coopId: latestState.profile.id,
         memberId: creatorMemberId,
       });
-      // Add the creator's commitment to shared state for peer sync
-      latestState = {
-        ...latestState,
-        memberCommitments: [privacyResult.identity.commitment],
-      };
+      creatorCommitment = privacyResult.identity.commitment;
     }
   } catch (privacyError) {
     console.warn('[coop:privacy] Failed to initialize coop privacy:', privacyError);
   }
 
-  // Persist final state with all post-create mutations (prediction, privacy)
-  await saveState(latestState);
+  // The agent may have changed this coop since the first save, for example by linking its garden.
+  // Add the results to the latest stored version instead of saving the copy from above. A failure
+  // here reaches the member, because the coop would be missing its account.
+  latestState = await updateCoop(latestState.profile.id, (current) => ({
+    ...current,
+    memberAccounts: current.memberAccounts.map((account) =>
+      predictedAccount && account.id === predictedAccount.id ? predictedAccount : account,
+    ),
+    // Peers need the creator's commitment.
+    memberCommitments: creatorCommitment
+      ? [...new Set([...(current.memberCommitments ?? []), creatorCommitment])]
+      : current.memberCommitments,
+  }));
 
   try {
     const creatorMemberId = latestState.members[0]?.id;

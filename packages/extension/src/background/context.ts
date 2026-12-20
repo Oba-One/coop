@@ -20,6 +20,7 @@ export {
   getLocalSetting,
   getCoops,
   saveState,
+  updateCoop,
   updateCoopGreenGoodsState,
   stateKeys,
   alarmNames,
