@@ -42,6 +42,7 @@ import {
   saveState,
   setLocalSetting,
   stateKeys,
+  updateCoop,
 } from '../context';
 import { refreshBadge } from '../dashboard';
 import { getOperatorState, logPrivilegedAction } from '../operator';
@@ -346,6 +347,9 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
     await requestAgentCycle(`green-goods-create:${latestState.profile.id}`, true);
   }
 
+  // The agent may already be changing this coop, for example linking its garden. So each result is
+  // applied to the latest stored version instead of saving the copy from above.
+
   // Predict creator's member account address
   try {
     const creatorMember = latestState.members[0];
@@ -366,12 +370,12 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
         accountType: creatorAccount.accountType,
       });
       const updatedAccount = markAccountPredicted(creatorAccount, predictedAddress, accountMode);
-      latestState = {
-        ...latestState,
-        memberAccounts: latestState.memberAccounts.map((a) =>
-          a.memberId === creatorMember.id ? updatedAccount : a,
+      latestState = await updateCoop(latestState.profile.id, (current) => ({
+        ...current,
+        memberAccounts: current.memberAccounts.map((a) =>
+          a.id === updatedAccount.id ? updatedAccount : a,
         ),
-      };
+      }));
       await saveLocalMemberSignerBinding(
         db,
         createLocalMemberSignerBinding({
@@ -396,17 +400,16 @@ export async function handleCreateCoop(message: Extract<RuntimeRequest, { type: 
         memberId: creatorMemberId,
       });
       // Add the creator's commitment to shared state for peer sync
-      latestState = {
-        ...latestState,
-        memberCommitments: [privacyResult.identity.commitment],
-      };
+      latestState = await updateCoop(latestState.profile.id, (current) => ({
+        ...current,
+        memberCommitments: [
+          ...new Set([...(current.memberCommitments ?? []), privacyResult.identity.commitment]),
+        ],
+      }));
     }
   } catch (privacyError) {
     console.warn('[coop:privacy] Failed to initialize coop privacy:', privacyError);
   }
-
-  // Persist final state with all post-create mutations (prediction, privacy)
-  await saveState(latestState);
 
   try {
     const creatorMemberId = latestState.members[0]?.id;

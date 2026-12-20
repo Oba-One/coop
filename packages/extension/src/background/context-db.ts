@@ -5,6 +5,7 @@ import {
   hydrateCoopDoc,
   readCoopState,
   saveCoopState,
+  updateStoredCoop,
 } from '@coop/shared';
 
 // ---- State Keys & Alarm Names ----
@@ -109,6 +110,23 @@ export async function getCoops() {
 
 export async function saveState(state: CoopSharedState) {
   await saveCoopState(db, state);
+  refreshSyncBindings();
+}
+
+/** Changes the latest stored version of a coop, so saves made in the meantime are kept. */
+export async function updateCoop(
+  coopId: string,
+  apply: (current: CoopSharedState) => CoopSharedState,
+) {
+  const next = await updateStoredCoop(db, coopId, apply);
+  if (!next) {
+    throw new Error('Coop not found.');
+  }
+  refreshSyncBindings();
+  return next;
+}
+
+function refreshSyncBindings() {
   try {
     chrome.runtime.sendMessage({
       type: 'refresh-coop-sync-bindings',
@@ -123,16 +141,8 @@ export async function updateCoopGreenGoodsState(input: {
   coopId: string;
   apply(current: GreenGoodsGardenState | undefined, coop: CoopSharedState): GreenGoodsGardenState;
 }) {
-  const coops = await getCoops();
-  const coop = coops.find((candidate) => candidate.profile.id === input.coopId);
-  if (!coop) {
-    throw new Error('Coop not found.');
-  }
-
-  const nextState = {
+  return updateCoop(input.coopId, (coop) => ({
     ...coop,
     greenGoods: input.apply(coop.greenGoods, coop),
-  } satisfies CoopSharedState;
-  await saveState(nextState);
-  return nextState;
+  }));
 }
