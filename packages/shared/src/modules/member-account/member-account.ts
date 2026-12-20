@@ -4,14 +4,16 @@ import { entryPoint07Address } from 'viem/account-abstraction';
 import type {
   AuthSession,
   CoopChainKey,
+  IntegrationMode,
   LocalMemberSignerBinding,
   Member,
   MemberAccountStatus,
   MemberAccountType,
   MemberOnchainAccount,
+  OnchainState,
 } from '../../contracts/schema';
 import { localMemberSignerBindingSchema } from '../../contracts/schema';
-import { createId, nowIso } from '../../utils';
+import { createId, nowIso, toDeterministicAddress } from '../../utils';
 import { restorePasskeyAccount } from '../auth/auth';
 import {
   createCoopPublicClient,
@@ -67,17 +69,36 @@ export function markAccountDeploying(
   };
 }
 
+/**
+ * Which kind of member address a coop gets. Demo addresses belong only in coops without a live Safe:
+ * member addresses sync to every member, so a mock build that joined a live coop would otherwise put
+ * an address nobody controls into that coop's onchain roles.
+ */
+export function resolveMemberAccountMode(input: {
+  appMode: IntegrationMode;
+  onchainState: Pick<OnchainState, 'safeCapability'>;
+}): IntegrationMode {
+  return input.appMode === 'mock' && input.onchainState.safeCapability !== 'executed'
+    ? 'mock'
+    : 'live';
+}
+
 /** Record a predicted counterfactual address prior to deployment */
 export function markAccountPredicted(
   account: MemberOnchainAccount,
   accountAddress: `0x${string}`,
+  mode: IntegrationMode,
 ): MemberOnchainAccount {
   const now = nowIso();
   return {
     ...account,
     accountAddress,
     status: 'predicted',
-    statusNote: 'Counterfactual account address predicted and ready for lazy deployment',
+    // Nobody holds the keys to a mock address, so the note must not invite anyone to use it.
+    statusNote:
+      mode === 'mock'
+        ? 'Demo address for mock mode. It is not a real account, so do not send funds to it.'
+        : 'Counterfactual account address predicted and ready for lazy deployment',
     predictedAt: now,
     updatedAt: now,
   };
@@ -267,6 +288,7 @@ export function createLocalMemberSignerBinding(input: {
 
 /** Predict the counterfactual account address for a member's smart account. */
 export async function predictMemberAccountAddress(input: {
+  mode: IntegrationMode;
   authSession: AuthSession;
   coopId: string;
   memberId: string;
@@ -274,6 +296,14 @@ export async function predictMemberAccountAddress(input: {
   accountType?: MemberAccountType;
 }): Promise<`0x${string}`> {
   const accountType = input.accountType ?? 'kernel';
+
+  // Computing the real address calls the chain's public RPC, which mock mode must not depend on.
+  if (input.mode === 'mock') {
+    return toDeterministicAddress(
+      `mock-member-account:${accountType}:${input.coopId}:${input.memberId}:${input.chainKey}`,
+    );
+  }
+
   const owner = restorePasskeyAccount(input.authSession);
   const publicClient = await createCoopPublicClient(input.chainKey);
 
