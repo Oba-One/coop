@@ -6,8 +6,13 @@ import type {
   GreenGoodsMemberBinding,
   GreenGoodsWorkApprovalRequest,
 } from '@coop/shared';
-import { formatActionClassLabel, formatActionLogEventLabel } from '@coop/shared';
+import {
+  formatActionClassLabel,
+  formatActionLogEventLabel,
+  isDemoMemberAddress,
+} from '@coop/shared';
 import { useState } from 'react';
+import { DEMO_ADDRESS_WARNING } from '../helpers';
 import { isGardenerActionClass, readPayloadString } from './helpers';
 
 export type GardenRequestsSectionProps = {
@@ -59,6 +64,11 @@ export function GardenRequestsSection(props: GardenRequestsSectionProps) {
     props.greenGoodsContext?.enabled && props.greenGoodsContext.gardenAddress,
   );
   const memberBindings = props.greenGoodsContext?.memberBindings ?? [];
+  const describeAddress = (memberId: string | undefined, address: string) =>
+    memberId &&
+    isDemoMemberAddress({ address, coopId: props.greenGoodsContext?.coopId ?? '', memberId })
+      ? `${address} ${DEMO_ADDRESS_WARNING}`
+      : address;
   const syncableBindings = memberBindings.filter((binding) => binding.status !== 'synced');
   const pendingAccountBindings = memberBindings.filter(
     (binding) => binding.status === 'pending-account',
@@ -169,11 +179,15 @@ export function GardenRequestsSection(props: GardenRequestsSectionProps) {
                     </div>
                     <strong>{binding.memberDisplayName}</strong>
                     <div className="helper-text">
-                      Actor: {binding.actorAddress ?? 'awaiting local provisioning'}
+                      Actor:{' '}
+                      {binding.actorAddress
+                        ? describeAddress(binding.memberId, binding.actorAddress)
+                        : 'awaiting local provisioning'}
                     </div>
                     {binding.syncedActorAddress ? (
                       <div className="helper-text">
-                        Last synced actor: {binding.syncedActorAddress}
+                        Last synced actor:{' '}
+                        {describeAddress(binding.memberId, binding.syncedActorAddress)}
                       </div>
                     ) : null}
                     {binding.lastError ? (
@@ -203,7 +217,7 @@ export function GardenRequestsSection(props: GardenRequestsSectionProps) {
                       <strong>{targetMemberName}</strong>
                       <div className="helper-text">
                         {gardenerAddress
-                          ? `Gardener ${gardenerAddress}`
+                          ? `Gardener ${describeAddress(targetMemberId, gardenerAddress)}`
                           : 'Gardener address pending'}{' '}
                         · Queued {new Date(bundle.createdAt).toLocaleString()}
                       </div>

@@ -2,11 +2,11 @@ import {
   type CoopSharedState,
   formatCoopSpaceTypeLabel,
   getCoopChainLabel,
-  resolveMemberAccountMode,
+  isDemoMemberAddress,
 } from '@coop/shared';
 import type { DashboardResponse } from '../../../runtime/messages';
 import { Tooltip } from '../../shared/Tooltip';
-import { getAddressExplorerUrl, truncateAddress } from '../helpers';
+import { DEMO_ADDRESS_WARNING, getAddressExplorerUrl, truncateAddress } from '../helpers';
 import type { SidepanelOrchestration } from '../hooks/useSidepanelOrchestration';
 import {
   NestMemoryCharterSection,
@@ -44,11 +44,6 @@ export function NestMembersSection({
         (member) => member.address === orchestration.authSession?.primaryAddress,
       )?.id
     : undefined;
-  const hasDemoMemberAddresses =
-    resolveMemberAccountMode({
-      appMode: runtimeConfig?.onchainMode ?? 'live',
-      onchainState: activeCoop.onchainState,
-    }) === 'mock';
 
   return (
     <>
@@ -102,10 +97,13 @@ export function NestMembersSection({
                     {advancedControls && memberAccount?.accountAddress ? (
                       <>
                         {' · '}
-                        {hasDemoMemberAddresses ? (
+                        {isDemoMemberAddress({
+                          address: memberAccount.accountAddress,
+                          coopId: activeCoop.profile.id,
+                          memberId: member.id,
+                        }) ? (
                           <>
-                            {truncateAddress(memberAccount.accountAddress)} (demo address, do not
-                            send funds)
+                            {truncateAddress(memberAccount.accountAddress)} {DEMO_ADDRESS_WARNING}
                           </>
                         ) : (
                           <a

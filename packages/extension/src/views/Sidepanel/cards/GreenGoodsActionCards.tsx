@@ -3,8 +3,10 @@ import {
   type CoopSharedState,
   formatMemberAccountStatus,
   formatMemberAccountType,
+  isDemoMemberAddress,
 } from '@coop/shared';
 import { useState } from 'react';
+import { DEMO_ADDRESS_WARNING } from '../helpers';
 
 // ---------------------------------------------------------------------------
 // Prop types
@@ -97,6 +99,14 @@ export function GreenGoodsAccessSummary({
             {memberAccount?.accountAddress ??
               memberBinding?.actorAddress ??
               'Provision this browser to derive your member smart account.'}
+            {memberAccount &&
+            isDemoMemberAddress({
+              address: memberAccount.accountAddress,
+              coopId: memberAccount.coopId,
+              memberId: memberAccount.memberId,
+            })
+              ? ` ${DEMO_ADDRESS_WARNING}`
+              : null}
           </p>
         </div>
         <div>

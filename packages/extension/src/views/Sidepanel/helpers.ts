@@ -137,6 +137,9 @@ export function truncateAddress(address: string): string {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
+/** Shown beside every demo member address, because nobody holds the keys to it. */
+export const DEMO_ADDRESS_WARNING = '(demo address, do not send funds)';
+
 export { getFvmExplorerTxUrl };
 
 export function getFilfoxProviderUrl(providerId: string): string {

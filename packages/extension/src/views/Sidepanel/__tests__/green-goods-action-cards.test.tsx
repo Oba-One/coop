@@ -1,3 +1,4 @@
+import { type AuthSession, predictMemberAccountAddress } from '@coop/shared';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,6 +52,37 @@ describe('GreenGoods action cards', () => {
     expect(screen.getByText('Add gardener')).toBeInTheDocument();
     expect(screen.getAllByText('0xmember')).toHaveLength(2);
     expect(screen.getByText('Synced to the garden.')).toBeInTheDocument();
+    expect(screen.queryByText(/demo address/i)).toBeNull();
+  });
+
+  it('keeps warning about a demo address after the account is marked active', async () => {
+    const accountAddress = await predictMemberAccountAddress({
+      mode: 'mock',
+      authSession: {} as AuthSession,
+      coopId: 'coop-1',
+      memberId: 'member-1',
+      chainKey: 'sepolia',
+    });
+
+    render(
+      <GreenGoodsAccessSummary
+        activeCoop={{ greenGoods: { gardenAddress: '0xgarden' } } as never}
+        memberAccount={
+          {
+            coopId: 'coop-1',
+            memberId: 'member-1',
+            status: 'active',
+            accountType: 'kernel',
+            accountAddress,
+            statusNote: 'Account deployed and ready',
+          } as never
+        }
+        memberBinding={undefined}
+        memberGardenerBundles={[]}
+      />,
+    );
+
+    expect(screen.getByText(/demo address, do not send funds/i)).toHaveTextContent(accountAddress);
   });
 
   it('submits work with parsed numeric and CID values', async () => {

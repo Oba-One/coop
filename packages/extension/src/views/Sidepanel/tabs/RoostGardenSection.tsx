@@ -1,4 +1,4 @@
-import type { ActionBundle, CoopSharedState } from '@coop/shared';
+import { type ActionBundle, type CoopSharedState, isDemoMemberAddress } from '@coop/shared';
 import {
   GreenGoodsAccessSummary,
   GreenGoodsProvisionButton,
@@ -35,6 +35,15 @@ export function GardenSection({
   onSubmitGreenGoodsWorkSubmission,
 }: GardenSectionProps) {
   const stageCopy = GARDEN_STAGE_COPY[gardenStage];
+  const hasDemoAccount = Boolean(
+    activeCoop &&
+      activeMember &&
+      isDemoMemberAddress({
+        address: memberAccount?.accountAddress,
+        coopId: activeCoop.profile.id,
+        memberId: activeMember.id,
+      }),
+  );
 
   return (
     <>
@@ -43,6 +52,9 @@ export function GardenSection({
         <article className="panel-card roost-hero-card">
           <h2>{stageCopy.title}</h2>
           <p className="helper-text">{stageCopy.description}</p>
+          {hasDemoAccount ? (
+            <p className="helper-text">This is a demo account. Do not send funds to it.</p>
+          ) : null}
           {gardenStage === 'needs-account' ? (
             <button
               className="primary-button"
