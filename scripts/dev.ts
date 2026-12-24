@@ -72,7 +72,8 @@ function parseTunnelMode(raw: string | undefined): TunnelMode {
   if (raw === 'off' || raw === 'required' || raw === 'auto') {
     return raw;
   }
-  return 'auto';
+  // A tunnel makes the dev server public, so it only opens when asked for.
+  return 'off';
 }
 
 function parsePort(raw: string | undefined, fallback: number, label: string) {
