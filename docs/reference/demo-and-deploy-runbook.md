@@ -98,7 +98,8 @@ dev scripts automatically configure the extension with the correct signaling and
 ### Root `.env.local` (minimal)
 
 ```bash
-# Tunnel (optional — enables dev-api.coop.town and local.coop.town)
+# Tunnel (optional: makes the local app and API public at dev-api.coop.town and local.coop.town)
+COOP_DEV_TUNNEL=auto
 COOP_TUNNEL_NAME=coop-api
 COOP_TUNNEL_API_HOSTNAME=dev-api.coop.town
 COOP_TUNNEL_APP_HOSTNAME=local.coop.town

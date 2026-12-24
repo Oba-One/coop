@@ -106,6 +106,7 @@ The canonical operational guidance for these values now lives in
 
 | Variable | Values | Default | Purpose |
 | --- | --- | --- | --- |
+| `COOP_DEV_TUNNEL` | `off`, `auto` or `required` | `off` | Whether `bun run dev` opens public Cloudflare tunnels to the app and API for phone testing. `auto` continues without one if it cannot start; `required` stops |
 | `COOP_TUNNEL_NAME` | Cloudflare tunnel name | -- | Named tunnel identifier for `cloudflared` |
 | `COOP_TUNNEL_API_HOSTNAME` | Hostname | -- | Public hostname for the API tunnel (e.g. `dev-api.coop.town`) |
 | `COOP_TUNNEL_APP_HOSTNAME` | Hostname | -- | Public hostname for the app tunnel (e.g. `local.coop.town`) |

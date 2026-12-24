@@ -44,7 +44,8 @@ export default defineConfig({
   },
   server: {
     port: 3101,
-    host: '0.0.0.0',
+    // Pass `--host 0.0.0.0` to test from another device on the network.
+    host: '127.0.0.1',
     strictPort: true,
     allowedHosts: ['local.coop.town'],
   },
